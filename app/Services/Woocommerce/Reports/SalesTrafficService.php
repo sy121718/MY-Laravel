@@ -9,7 +9,7 @@ use App\Services\Woocommerce\Site\SiteService;
 use Illuminate\Support\Facades\DB;
 /**
  * 销售和流量分析服务
- * 
+ *
  * 实现Amazon风格的销售报表功能：
  * 1. 支持按日/周/月/年分组统计
  * 2. 提供完整的销售指标计算
@@ -21,7 +21,7 @@ class SalesTrafficService extends BaseCustomerAnalysisService
 {
     /**
      * 销售和流量分析主方法
-     * 
+     *
      * @param array $param 分析参数
      * - site_id: 站点ID（可选）
      * - start_date: 开始日期（可选）
@@ -30,30 +30,30 @@ class SalesTrafficService extends BaseCustomerAnalysisService
      * - zoom: 快捷时间范围选择（可选）
      * - page: 页码（可选，默认1）
      * - limit: 每页条数（可选，默认50）
-     * 
+     *
      * @return array 分析结果
      */
     public function analyze(array $param): array
     {
         // 解析通用参数
         $params = $this->parseCommonParams($param);
-        
+
         // 解析分页参数（强制转换为整数）
         $page = max(1, (int)($param['page'] ?? 1));
         $limit = max(1, min(200, (int)($param['limit'] ?? 10)));
-        
+
         // 转换 site_id 为整数（如果存在）
-        $siteId = isset($params['site_id']) && $params['site_id'] !== null 
-            ? (int)$params['site_id'] 
+        $siteId = isset($params['site_id']) && $params['site_id'] !== null
+            ? (int)$params['site_id']
             : null;
-            
+
         // 获取用户有权限的站点ID列表
         $userSiteIds = $this->siteService->getUserSiteIds();
         // 如果指定了站点ID，检查权限
         if ($siteId && !in_array($siteId, $userSiteIds)) {
             paramError('无权限访问该站点数据', 403);
         }
-        
+
         $dateRange = $this->processZoomFilter($param);
         if ($dateRange) {
             $params['start_date'] = $dateRange['start_date'];
@@ -69,8 +69,8 @@ class SalesTrafficService extends BaseCustomerAnalysisService
 
         // 加载订单数据
         $orders = $this->loadOrdersWithProducts(
-            $siteId, 
-            $params['start_date'], 
+            $siteId,
+            $params['start_date'],
             $params['end_date'],
             $orderStatus,
             $billingCountry,
@@ -88,8 +88,8 @@ class SalesTrafficService extends BaseCustomerAnalysisService
 
         // 生成时间区间
         $periods = $this->generatePeriods(
-            $params['start_date'], 
-            $params['end_date'], 
+            $params['start_date'],
+            $params['end_date'],
             $params['group_by']
         );
 
@@ -104,18 +104,18 @@ class SalesTrafficService extends BaseCustomerAnalysisService
         // 分页处理
         $total = $results->count();
         $lastPage = (int) ceil($total / $limit);
-        
+
         // 验证页码范围，超出范围则重置为最后一页
         if ($page > $lastPage && $lastPage > 0) {
             $page = $lastPage;
         }
-        
+
         $paginatedResults = $results->slice(($page - 1) * $limit, $limit)->values();
-        
+
         // 计算正确的 from 和 to
         $from = $total > 0 ? (($page - 1) * $limit) + 1 : null;
         $to = $total > 0 ? min($page * $limit, $total) : null;
-        
+
         return [
             'data' => $paginatedResults->toArray(),
             'pagination' => [
@@ -131,17 +131,17 @@ class SalesTrafficService extends BaseCustomerAnalysisService
 
     /**
      * 加载订单及其商品数据
-     * 
+     *
      * 直接查询订单、订单商品和商品表，组装为OrderModel结构：
      * - products(): 关联订单商品 (OrderProductModel)
      * - products.product(): 关联商品详情 (ProductModel)，包含 daily_views
-     * 
+     *
      * 支持筛选条件（与 SalesProductSummary 保持一致）：
      * - 订单状态、账单国家、创建方式、来源类型、UTM来源
      */
     private function loadOrdersWithProducts(
-        ?int $siteId, 
-        ?string $startDate, 
+        ?int $siteId,
+        ?string $startDate,
         ?string $endDate,
         $orderStatus = null,
         $billingCountry = null,
@@ -155,9 +155,9 @@ class SalesTrafficService extends BaseCustomerAnalysisService
         if (empty($userSiteIds)) {
             paramError('用户没有权限访问任何站点', 403);
         }
-        
+
         $allowedSiteIds = $siteId ? [$siteId] : $userSiteIds;
-        
+
         // 使用 JOIN 查询，一次性获取订单和商品数据
         $baseQuery = DB::table('wc_orders')
             ->select([
@@ -191,7 +191,7 @@ class SalesTrafficService extends BaseCustomerAnalysisService
                      // 确保商品的 site_id = 订单商品的 site_id
                      ->whereColumn('wc_products.site_id', 'wc_order_products.site_id');
             })
-            ->whereIn('wc_orders.status', ['completed', 'processing', 'on-hold'])
+            ->whereIn('wc_orders.status', ['completed', 'processing'])
             ->where('wc_orders.total', '>=', 1.0)
             ->whereIn('wc_orders.site_id', $allowedSiteIds)
             ->when($startDate && $endDate, function($query) use ($startDate, $endDate) {
@@ -233,13 +233,13 @@ class SalesTrafficService extends BaseCustomerAnalysisService
 
         foreach ($results as $row) {
             $orderId = $row->id;
-            
+
             // 组装订单
             if (!isset($ordersMap[$orderId])) {
                 // 提取订单字段（排除其他表的字段）
-                $excludeFields = ['order_product_id', 'product_id', 'variation_id', 'order_product_name', 'order_product_sku', 
+                $excludeFields = ['order_product_id', 'product_id', 'variation_id', 'order_product_name', 'order_product_sku',
                                  'quantity', 'order_product_total', 'order_product_site_id',
-                                 'product_table_id', 'product_name', 'product_sku', 'product_type', 
+                                 'product_table_id', 'product_name', 'product_sku', 'product_type',
                                  'price', 'regular_price', 'sale_price', 'daily_views', 'parent_id', 'product_site_id'];
                 $order = new OrderModel();
                 foreach ($row as $key => $value) {
@@ -248,11 +248,11 @@ class SalesTrafficService extends BaseCustomerAnalysisService
                     }
                 }
                 $order->id = $orderId;
-                
+
                 $ordersMap[$orderId] = $order;
                 $orderProductsMap[$orderId] = [];
             }
-            
+
             // 组装订单商品
             if ($row->order_product_id) {
                 $orderProduct = new OrderProductModel();
@@ -265,7 +265,7 @@ class SalesTrafficService extends BaseCustomerAnalysisService
                 $orderProduct->quantity = $row->quantity;
                 $orderProduct->total = $row->order_product_total;
                 $orderProduct->site_id = $row->order_product_site_id;
-                
+
                 // 组装商品
                 if ($row->product_table_id) {
                     $product = new ProductModel();
@@ -283,7 +283,7 @@ class SalesTrafficService extends BaseCustomerAnalysisService
                 } else {
                     $orderProduct->setRelation('product', null);
                 }
-                
+
                 $orderProductsMap[$orderId][] = $orderProduct;
             }
         }
@@ -309,7 +309,7 @@ class SalesTrafficService extends BaseCustomerAnalysisService
         // 使用 Carbon 解析日期，确保时区一致
         $minDate = $orders->min('date_created');
         $maxDate = $orders->max('date_created');
-        
+
         return [
             'start_date' => \Carbon\Carbon::parse($minDate)->format('Y-m-d'),
             'end_date' => \Carbon\Carbon::parse($maxDate)->format('Y-m-d')
@@ -347,17 +347,17 @@ class SalesTrafficService extends BaseCustomerAnalysisService
             $orderSessions = $products->sum(function ($orderProduct) use ($period, $order) {
                 $views = $this->calculateProductViewsInPeriod($orderProduct->product ?? null, $period);
 
-                \Log::info('SalesTrafficService: 订单商品浏览量统计', [
-                    'order_id' => $order->id ?? 'unknown',
-                    'order_site_id' => $order->site_id ?? 'unknown',
-                    'product_id' => $orderProduct->product_id ?? 'unknown',
-                    'sku' => $orderProduct->sku ?? 'unknown',
-                    'calculated_views' => $views,
-                    'has_product_relation' => $orderProduct->relationLoaded('product') ? 'yes' : 'no',
-                    'daily_views_raw' => optional($orderProduct->product)->daily_views ?? null,
-                    'period_start' => $period['start'],
-                    'period_end' => $period['end'],
-                ]);
+//                \Log::info('SalesTrafficService: 订单商品浏览量统计', [
+//                    'order_id' => $order->id ?? 'unknown',
+//                    'order_site_id' => $order->site_id ?? 'unknown',
+//                    'product_id' => $orderProduct->product_id ?? 'unknown',
+//                    'sku' => $orderProduct->sku ?? 'unknown',
+//                    'calculated_views' => $views,
+//                    'has_product_relation' => $orderProduct->relationLoaded('product') ? 'yes' : 'no',
+//                    'daily_views_raw' => optional($orderProduct->product)->daily_views ?? null,
+//                    'period_start' => $period['start'],
+//                    'period_end' => $period['end'],
+//                ]);
 
                 return $views;
             });

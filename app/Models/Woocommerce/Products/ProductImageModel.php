@@ -72,11 +72,14 @@ class ProductImageModel extends BaseModel
 
     /**
      * 图片所属商品
+     * 注：图片表没有site_id，只能通过product_id关联
+     * 由于wc_products表有unique_product_site(id, site_id)索引
+     * 同一个product_id在不同网站是不同的商品，但图片表无法区分
      */
     public function product(): BelongsTo
     {
         return $this->belongsTo(ProductModel::class, 'product_id', 'id')
-            ->select(['id', 'name', 'sku', 'type']);
+            ->select(['id', 'site_id', 'name', 'sku', 'type']);
     }
 
     // ==================== 虚拟属性 ====================

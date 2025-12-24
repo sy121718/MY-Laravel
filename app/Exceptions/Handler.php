@@ -9,6 +9,7 @@ use Illuminate\Validation\ValidationException;
 use Illuminate\Database\Eloquent\ModelNotFoundException;
 use Illuminate\Database\QueryException;
 use Illuminate\Http\Client\RequestException;
+use Illuminate\Auth\AuthenticationException;
 use PDOException;
 use Throwable;
 
@@ -32,6 +33,7 @@ class Handler extends ExceptionHandler
         ValidationException::class,
         ModelNotFoundException::class,
         \InvalidArgumentException::class,
+        AuthenticationException::class,  // 认证异常不记录日志
     ];
 
     /**
@@ -91,8 +93,14 @@ class Handler extends ExceptionHandler
         //         'line' => $e->getLine()
         //     ]);
         // }
+        // 认证异常 (会话失效/未登录)
+        if ($e instanceof AuthenticationException) {
+            $code = 401;
+            $message = '会话已失效,请重新登录';
+            $hideDebug = true;  // 认证异常不显示debug信息
+        }
         // 验证异常 (表单验证失败)
-        if ($e instanceof ValidationException) {
+        elseif ($e instanceof ValidationException) {
             $code = 422;
             $message = '数据验证失败';
             $data = $e->errors();

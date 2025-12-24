@@ -63,6 +63,6 @@ class CustomerExternalAccountModel extends BaseModel
      */
     public function customer()
     {
-        return $this->belongsTo(CustomerModel::class, 'customer_id', 'id');
+        return $this->belongsTo(CustomerModel::class, ['customer_id', 'site_id'], ['id', 'site_id']);
     }
 }

@@ -140,7 +140,6 @@ class OrderedProductSales extends BaseCustomerAnalysisService
         // 如果指定了站点，只在该站点内统计
         $allowedSiteIds = $siteId ? [(int)$siteId] : $userSiteIds;
 
-        // 使用原生 JOIN 查询，一次性获取所有数据，确保 site_id 必须相等
         $baseQuery = \Illuminate\Support\Facades\DB::table('wc_orders as o')
             ->select([
                 'o.*',
@@ -169,7 +168,7 @@ class OrderedProductSales extends BaseCustomerAnalysisService
                      // 确保订单商品的 site_id = 订单的 site_id
                      ->whereColumn('op.site_id', 'o.site_id');
             })
-            ->whereIn('o.status', ['completed', 'processing', 'on-hold'])
+            ->whereIn('o.status', ['completed', 'processing'])
             ->where('o.total', '>=', 1.0)
             ->whereIn('o.site_id', $allowedSiteIds)
             ->when($startDate && $endDate, function($query) use ($startDate, $endDate) {

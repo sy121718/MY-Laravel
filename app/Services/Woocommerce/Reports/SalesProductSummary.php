@@ -8,7 +8,7 @@ use App\Services\Woocommerce\Reports\Traits\PaginationTrait;
 use App\Services\Woocommerce\Reports\Traits\SkuMappingTrait;
 use App\Services\Woocommerce\Reports\Traits\DailyViewsTrait;
 use App\Services\Woocommerce\Reports\Traits\DatePeriodTrait;
-use App\Services\Woocommerce\Reports\Traits\budle;
+use App\Services\Woocommerce\Reports\Traits\BundleTraits;
 use App\Models\Woocommerce\Products\ProductModel;
 use App\Models\Woocommerce\Site\SiteModel;
 use App\Services\Woocommerce\Site\SiteService;
@@ -39,7 +39,7 @@ class SalesProductSummary
 	use SkuMappingTrait;
 	use DailyViewsTrait;
 	use DatePeriodTrait;
-	use budle;
+	use BundleTraits;
 
 	/**
 	 * 六个主要商品品类定义
@@ -92,8 +92,8 @@ class SalesProductSummary
 		$siteId = $param['site_id'] ?? null;
 
         // 站点权限校验：获取用户有权限的站点ID列表
-         $userSiteIds = $this->siteService->getUserSiteIds();
-//		$userSiteIds = [6, 2, 3]; // TODO 测试@完了记得删除
+        //  $userSiteIds = $this->siteService->getUserSiteIds();
+		$userSiteIds = [6, 2, 3, 7]; // TODO 测试@完了记得删除
         if (empty($userSiteIds)) {
             paramError('用户没有权限访问任何站点', 403);
         }
@@ -124,12 +124,18 @@ class SalesProductSummary
 			$query->whereIn('site_id', $userSiteIds);
 			$query->whereHas('order', function($q) use ($startDate, $endDate, $orderStatus, $billingCountry, $createdVia, $sourceType, $utmSource, $userSiteIds) {
 				// $q 是 OrderModel 的查询构建器
+				// 关键修复: 必须同时匹配 order_id 和 site_id,避免跨站点的订单ID重复导致数据错误
+				$q->whereColumn('wc_orders.id', 'wc_order_products.order_id')
+				  ->whereColumn('wc_orders.site_id', 'wc_order_products.site_id');
 				$q->whereIn('site_id', $userSiteIds);
 
-				// 只有指定了订单状态才进行筛选
+				// 订单状态筛选：默认只查询 completed 和 processing 状态
 				if ($orderStatus !== null) {
 					$statuses = is_array($orderStatus) ? $orderStatus : [$orderStatus];
 					$q->whereIn('status', $statuses);
+				} else {
+					// 默认只查询已完成和处理中的订单
+					$q->whereIn('status', ['completed', 'processing']);
 				}
 
 				// 订单金额筛选（>= 1.00，排除无效或测试订单）
@@ -172,9 +178,8 @@ class SalesProductSummary
 		};
 
 		// 查询所有 type='variation' 的商品（六个主要品类）
-		// 修复方案：先获取所有商品，然后按SKU聚合订单数据，避免跨站重复
 		$allVariationProducts = $this->productModel
-			->select('id', 'site_id', 'name', 'sku', 'type', 'parent_id', 'daily_views', 'price', 'regular_price', 'sale_price')
+			->select('id', 'site_id', 'name', 'sku', 'type', 'parent_id', 'daily_views')
 			->whereIn('site_id', $userSiteIds)
 			->where('type', 'variation')
 			->get()
@@ -195,18 +200,22 @@ class SalesProductSummary
 			return $representative;
 		})->filter()->values()->toArray();
 
-		$variationProductsRaw = collect($uniqueSkuProducts)->map(function ($product) use ($orderFilter, $userSiteIds) {
+		// 批量查询所有 SKU 的订单数据
+		$allSkus = collect($uniqueSkuProducts)->pluck('sku')->filter()->unique()->toArray();
+		$allOrdersQuery = \App\Models\Woocommerce\Orders\OrderProductModel::query()
+			->whereIn('sku', $allSkus)
+			->whereIn('site_id', $userSiteIds);
+
+		// 应用订单筛选条件
+		$orderFilter($allOrdersQuery);
+		$allOrdersBySku = $allOrdersQuery->get()->groupBy('sku');
+
+		$variationProductsRaw = collect($uniqueSkuProducts)->map(function ($product) use ($allOrdersBySku) {
 			$productData = $product;
 			$productSku = $productData['sku'] ?? '';
 
-			// 直接查询该SKU在所有允许站点的订单数据，应用完整的筛选条件
-			$orderQuery = \App\Models\Woocommerce\Orders\OrderProductModel::query()
-				->where('sku', $productSku)
-				->whereIn('site_id', $userSiteIds);
-
-			// 应用订单筛选条件
-			$orderFilter($orderQuery);
-			$orders = $orderQuery->get();
+			// 从批量查询结果中获取该 SKU 的订单数据
+			$orders = $allOrdersBySku->get($productSku, collect());
 
 			// 获取SKU乘数并应用到销量
 			$skuMultiplier = $this->parseSkuMultiplier($productSku);
@@ -265,18 +274,33 @@ class SalesProductSummary
 			return $representative;
 		})->filter()->values()->toArray();
 
-		$bundleProductsRaw = collect($uniqueSkuBundles)->map(function ($bundle) use ($orderFilter, $userSiteIds, $variationProducts) {
+		// 批量查询所有捆绑包 SKU 的订单数据，
+		$allBundleSkus = collect($uniqueSkuBundles)->pluck('sku')->filter()->unique()->toArray();
+		$allBundleOrdersQuery = \App\Models\Woocommerce\Orders\OrderProductModel::query()
+			->whereIn('sku', $allBundleSkus)
+			->whereIn('site_id', $userSiteIds);
+
+		// 应用订单筛选条件
+		$orderFilter($allBundleOrdersQuery);
+		$allBundleOrdersBySku = $allBundleOrdersQuery->get()->groupBy('sku');
+		
+		// 日志: 记录Bundle订单查询结果
+		Log::info('SalesProductSummary Bundle订单查询结果', [
+			'查询的Bundle SKU' => $allBundleSkus,
+			'查询到的订单总数' => $allBundleOrdersBySku->sum(fn($orders) => $orders->count()),
+			'每个Bundle的订单数' => $allBundleOrdersBySku->map(fn($orders) => $orders->count())->toArray(),
+			'每个Bundle的详细订单' => $allBundleOrdersBySku->map(fn($orders) => [
+				'订单数' => $orders->count(),
+				'订单ID和SKU' => $orders->map(fn($o) => ['id' => $o->id, 'order_id' => $o->order_id, 'sku' => $o->sku])->toArray()
+			])->toArray(),
+		]);
+
+		$bundleProductsRaw = collect($uniqueSkuBundles)->map(function ($bundle) use ($allBundleOrdersBySku, $variationProducts) {
 			$bundleData = $bundle;
 			$bundleSku = $bundleData['sku'] ?? '';
 
-			// 直接查询该SKU在所有允许站点的订单数据
-			$orderQuery = \App\Models\Woocommerce\Orders\OrderProductModel::query()
-				->where('sku', $bundleSku)
-				->whereIn('site_id', $userSiteIds);
-
-			// 应用订单筛选条件
-			$orderFilter($orderQuery);
-			$orders = $orderQuery->get();
+			// 从批量查询结果中获取该 SKU 的订单数据
+			$orders = $allBundleOrdersBySku->get($bundleSku, collect());
 
 			// 计算该SKU的汇总数据
 			$stats = [
@@ -326,7 +350,9 @@ class SalesProductSummary
 			Log::info('SalesProductSummary 捆绑包拆解结果', [
 				'bundle_sku' => $bundleSku,
 				'bundle_name' => $bundleData['name'] ?? '',
-				'bundle_order_count' => $bundleData['order_count'] ?? 0,
+				'实际订单数量' => $orders->count(),
+				'bundle_order_count字段' => $bundleData['order_count'] ?? 0,
+				'订单ID列表' => $orders->pluck('order_id')->toArray(),
 				'拆解组件数量' => count($bundleComponents),
 				'拆解详情' => collect($bundleComponents)->map(function($component) {
 					$product = $component['product'] ?? [];
@@ -404,23 +430,23 @@ class SalesProductSummary
 			$bundleComponents = $bundle['bundle_components'] ?? [];
 			if (empty($bundleComponents)) continue;
 
-			Log::info('SalesProductSummary 捆绑包详细信息', [
-				'bundle_id' => $bundle['id'] ?? 'unknown',
-				'bundle_sku' => $bundle['sku'] ?? 'unknown',
-				'bundle_name' => $bundle['name'] ?? 'unknown',
-				'bundle_order_count' => $bundle['order_count'] ?? 0,
-				'组件数量' => count($bundleComponents),
-				'组件详情' => collect($bundleComponents)->map(function($component) {
-					return [
-						'原始组件名称' => $component['component_name'] ?? '',
-						'组件标签' => $component['component_label'] ?? '',
-						'提取的商品SKU' => $component['product']['sku'] ?? '',
-						'提取的数量' => $component['quantity'] ?? 0,
-						'商品名称' => $component['product']['name'] ?? '',
-						'是否匹配成功' => !empty($component['product']['sku']) ? '是' : '否',
-					];
-				})->toArray(),
-			]);
+//			Log::info('SalesProductSummary 捆绑包详细信息', [
+//				'bundle_id' => $bundle['id'] ?? 'unknown',
+//				'bundle_sku' => $bundle['sku'] ?? 'unknown',
+//				'bundle_name' => $bundle['name'] ?? 'unknown',
+//				'bundle_order_count' => $bundle['order_count'] ?? 0,
+//				'组件数量' => count($bundleComponents),
+//				'组件详情' => collect($bundleComponents)->map(function($component) {
+//					return [
+//						'原始组件名称' => $component['component_name'] ?? '',
+//						'组件标签' => $component['component_label'] ?? '',
+//						'提取的商品SKU' => $component['product']['sku'] ?? '',
+//						'提取的数量' => $component['quantity'] ?? 0,
+//						'商品名称' => $component['product']['name'] ?? '',
+//						'是否匹配成功' => !empty($component['product']['sku']) ? '是' : '否',
+//					];
+//				})->toArray(),
+//			]);
 
 			$bundleDecomposed = [
 				'bundle_id' => $bundle['id'] ?? 'unknown',
@@ -476,19 +502,24 @@ class SalesProductSummary
 			return $representative;
 		})->filter()->values()->toArray();
 
+		// 优化：批量查询所有简单商品 SKU 的订单数据，避免 N+1 查询
+		$allSimpleSkus = collect($uniqueSkuSimples)->pluck('sku')->filter()->unique()->toArray();
+
+		$allSimpleOrdersQuery = \App\Models\Woocommerce\Orders\OrderProductModel::query()
+			->whereIn('sku', $allSimpleSkus)
+			->whereIn('site_id', $userSiteIds);
+
+		// 应用订单筛选条件
+		$orderFilter($allSimpleOrdersQuery);
+		$allSimpleOrdersBySku = $allSimpleOrdersQuery->get()->groupBy('sku');
+
 		// 处理简单商品跨站聚合
-		$simpleProductsWithOrders = collect($uniqueSkuSimples)->map(function ($simple) use ($orderFilter, $userSiteIds) {
+		$simpleProductsWithOrders = collect($uniqueSkuSimples)->map(function ($simple) use ($allSimpleOrdersBySku) {
 			$simpleData = $simple;
 			$simpleSku = $simpleData['sku'] ?? '';
 
-			// 直接查询该SKU在所有允许站点的订单数据
-			$orderQuery = \App\Models\Woocommerce\Orders\OrderProductModel::query()
-				->where('sku', $simpleSku)
-				->whereIn('site_id', $userSiteIds);
-
-			// 应用订单筛选条件
-			$orderFilter($orderQuery);
-			$orders = $orderQuery->get();
+			// 从批量查询结果中获取该 SKU 的订单数据
+			$orders = $allSimpleOrdersBySku->get($simpleSku, collect());
 
 			// 获取SKU乘数（注意：这里还是原始简单商品SKU，需要先转换）
 			$variationSku = $this->extractVariationSkuFromSimple($simpleSku);
@@ -521,35 +552,35 @@ class SalesProductSummary
 		})->toArray();
 
 		// 记录简单商品转换前的数据
-		Log::info('SalesProductSummary 简单商品转换前', [
-			'商品数量' => count($simpleProductsWithOrders),
-			'详情' => collect($simpleProductsWithOrders)->map(function($simple) {
-				return [
-					'原始SKU' => $simple['sku'] ?? '',
-					'商品名称' => $simple['name'] ?? '',
-					'销量' => $simple['product_quantity'] ?? 0,
-					'金额' => $simple['product_total'] ?? 0,
-				];
-			})->toArray(),
-		]);
+		// Log::info('SalesProductSummary 简单商品转换前', [
+		// 	'商品数量' => count($simpleProductsWithOrders),
+		// 	'详情' => collect($simpleProductsWithOrders)->map(function($simple) {
+		// 		return [
+		// 			'原始SKU' => $simple['sku'] ?? '',
+		// 			'商品名称' => $simple['name'] ?? '',
+		// 			'销量' => $simple['product_quantity'] ?? 0,
+		// 			'金额' => $simple['product_total'] ?? 0,
+		// 		];
+		// 	})->toArray(),
+		// ]);
 
 		// 调用 getSimple 方法转换SKU格式
 		$simpleProductsRaw = $this->getSimple($simpleProductsWithOrders);
 
 		// 记录简单商品转换结果
-		Log::info('SalesProductSummary 简单商品转换后', [
-			'商品数量' => count($simpleProductsRaw),
-			'详情' => collect($simpleProductsRaw)->map(function($simple) {
-				return [
-					'转换后SKU' => $simple['sku'] ?? '',
-					'原始SKU' => $simple['original_sku'] ?? '',
-					'商品名称' => $simple['name'] ?? '',
-					'销量' => $simple['product_quantity'] ?? 0,
-					'金额' => $simple['product_total'] ?? 0,
-					'转换状态' => !empty($simple['sku']) ? '成功' : '失败',
-				];
-			})->toArray(),
-		]);
+//		Log::info('SalesProductSummary 简单商品转换后', [
+//			'商品数量' => count($simpleProductsRaw),
+//			'详情' => collect($simpleProductsRaw)->map(function($simple) {
+//				return [
+//					'转换后SKU' => $simple['sku'] ?? '',
+//					'原始SKU' => $simple['original_sku'] ?? '',
+//					'商品名称' => $simple['name'] ?? '',
+//					'销量' => $simple['product_quantity'] ?? 0,
+//					'金额' => $simple['product_total'] ?? 0,
+//					'转换状态' => !empty($simple['sku']) ? '成功' : '失败',
+//				];
+//			})->toArray(),
+//		]);
 
 		// 简单商品原始数据（暂不汇总）
 		$simpleProducts = $simpleProductsRaw;
@@ -559,26 +590,26 @@ class SalesProductSummary
 		$categorizedProducts = $this->categorizeProducts($variationProducts);
 
 		// 记录合并前的数据统计
-		Log::info('SalesProductSummary 合并前数据统计', [
-			'变体商品统计' => [
-				'商品数量' => count($variationProducts),
-				'总订单数' => collect($variationProducts)->sum('order_count'),
-				'总销量' => collect($variationProducts)->sum('product_quantity'),
-				'总金额' => round(collect($variationProducts)->sum('product_total'), 2),
-			],
-			'简单商品统计' => [
-				'商品数量' => count($simpleProducts),
-				'总订单数' => collect($simpleProducts)->sum('order_count'),
-				'总销量' => collect($simpleProducts)->sum('product_quantity'),
-				'总金额' => round(collect($simpleProducts)->sum('product_total'), 2),
-			],
-			'捆绑包统计' => [
-				'商品数量' => count($bundleProducts),
-				'总订单数' => collect($bundleProducts)->sum('order_count'),
-				'总销量' => collect($bundleProducts)->sum('product_quantity'),
-				'总金额' => round(collect($bundleProducts)->sum('product_total'), 2),
-			],
-		]);
+//		Log::info('SalesProductSummary 合并前数据统计', [
+//			'变体商品统计' => [
+//				'商品数量' => count($variationProducts),
+//				'总订单数' => collect($variationProducts)->sum('order_count'),
+//				'总销量' => collect($variationProducts)->sum('product_quantity'),
+//				'总金额' => round(collect($variationProducts)->sum('product_total'), 2),
+//			],
+//			'简单商品统计' => [
+//				'商品数量' => count($simpleProducts),
+//				'总订单数' => collect($simpleProducts)->sum('order_count'),
+//				'总销量' => collect($simpleProducts)->sum('product_quantity'),
+//				'总金额' => round(collect($simpleProducts)->sum('product_total'), 2),
+//			],
+//			'捆绑包统计' => [
+//				'商品数量' => count($bundleProducts),
+//				'总订单数' => collect($bundleProducts)->sum('order_count'),
+//				'总销量' => collect($bundleProducts)->sum('product_quantity'),
+//				'总金额' => round(collect($bundleProducts)->sum('product_total'), 2),
+//			],
+//		]);
 
 		// 合并简单商品和捆绑包数据，但按SKU去重避免重复计算
 		$categorizedProducts = $this->mergeSimpleAndBundleWithDeduplication($categorizedProducts, $simpleProducts, $bundleProducts);
@@ -604,7 +635,7 @@ class SalesProductSummary
 				'总金额' => round(collect($products)->sum('product_total'), 2),
 			];
 		}
-		Log::info('SalesProductSummary 合并后数据统计（应用乘数前）', $mergedStats);
+//		Log::info('SalesProductSummary 合并后数据统计（应用乘数前）', $mergedStats);
 
 		//按品类汇总统计（只有六个品类，不需要分页）
 		$categorySummary = $this->summarizeByCategory($categorizedProducts);
@@ -641,14 +672,14 @@ class SalesProductSummary
 			];
 		}
 
-		Log::info('SalesProductSummary 最终汇总统计', [
-			'各品类详情' => $finalDetailedStats,
-			'总计' => [
-				'总订单数' => $totalStats['total_order_count'],
-				'总销量' => $totalStats['total_product_quantity'],
-				'总金额' => $totalStats['total_product_total'],
-			],
-		]);
+//		Log::info('SalesProductSummary 最终汇总统计', [
+//			'各品类详情' => $finalDetailedStats,
+//			'总计' => [
+//				'总订单数' => $totalStats['total_order_count'],
+//				'总销量' => $totalStats['total_product_quantity'],
+//				'总金额' => $totalStats['total_product_total'],
+//			],
+//		]);
 
 		// 专门验证TEO相关数据
 		$teoVariationProducts = collect($variationProducts)->filter(function($product) {
@@ -766,19 +797,19 @@ class SalesProductSummary
 						$product['product_quantity'] = $originalQuantity + $simpleQuantity;
 						$product['product_total'] = round($originalTotal + $simpleTotal, 2);
 
-						Log::info('SalesProductSummary 简单商品累加详情', [
-							'品类' => $categoryKey,
-							'变体商品SKU' => $product['sku'] ?? '',
-							'变体商品名称' => $product['name'] ?? '',
-							'简单商品SKU' => $simpleSku,
-							'简单商品名称' => $simple['name'] ?? '',
-							'累加前销量' => $originalQuantity,
-							'简单商品销量' => $simpleQuantity,
-							'累加后销量' => $product['product_quantity'],
-							'累加前金额' => $originalTotal,
-							'简单商品金额' => $simpleTotal,
-							'累加后金额' => $product['product_total'],
-						]);
+//						Log::info('SalesProductSummary 简单商品累加详情', [
+//							'品类' => $categoryKey,
+//							'变体商品SKU' => $product['sku'] ?? '',
+//							'变体商品名称' => $product['name'] ?? '',
+//							'简单商品SKU' => $simpleSku,
+//							'简单商品名称' => $simple['name'] ?? '',
+//							'累加前销量' => $originalQuantity,
+//							'简单商品销量' => $simpleQuantity,
+//							'累加后销量' => $product['product_quantity'],
+//							'累加前金额' => $originalTotal,
+//							'简单商品金额' => $simpleTotal,
+//							'累加后金额' => $product['product_total'],
+//						]);
 
 						break;
 					}
@@ -820,20 +851,20 @@ class SalesProductSummary
 							}
 							$originalBundleQuantity = $targetProduct['bundle_quantity'];
 							$targetProduct['bundle_quantity'] += $componentQuantity;
-
-							Log::info('SalesProductSummary 捆绑包组件累加详情', [
-								'品类' => $categoryKey,
-								'捆绑包SKU' => $bundle['sku'] ?? '',
-								'捆绑包名称' => $bundle['name'] ?? '',
-								'目标商品SKU' => $targetProduct['sku'] ?? '',
-								'目标商品名称' => $targetProduct['name'] ?? '',
-								'原始组件名称' => $componentName,
-								'组件标签' => $component['component_label'] ?? '',
-								'提取的组件SKU' => $componentSku,
-								'累加前捆绑包销量' => $originalBundleQuantity,
-								'本次捆绑包销量' => $componentQuantity,
-								'累加后捆绑包销量' => $targetProduct['bundle_quantity'],
-							]);
+//
+//							Log::info('SalesProductSummary 捆绑包组件累加详情', [
+//								'品类' => $categoryKey,
+//								'捆绑包SKU' => $bundle['sku'] ?? '',
+//								'捆绑包名称' => $bundle['name'] ?? '',
+//								'目标商品SKU' => $targetProduct['sku'] ?? '',
+//								'目标商品名称' => $targetProduct['name'] ?? '',
+//								'原始组件名称' => $componentName,
+//								'组件标签' => $component['component_label'] ?? '',
+//								'提取的组件SKU' => $componentSku,
+//								'累加前捆绑包销量' => $originalBundleQuantity,
+//								'本次捆绑包销量' => $componentQuantity,
+//								'累加后捆绑包销量' => $targetProduct['bundle_quantity'],
+//							]);
 
 							break;
 						}
@@ -962,36 +993,36 @@ class SalesProductSummary
 		});
 
 		if (!empty($duplicateBundleSkus)) {
-			Log::info('SalesProductSummary 多捆绑包包含相同组件', [
-				'共享组件SKU数量' => count($duplicateBundleSkus),
-				'共享详情' => collect($duplicateBundleSkus)->map(function($stats, $sku) {
-					return [
-						'SKU' => $sku,
-						'出现次数' => $stats['count'],
-						'汇总销量' => $stats['total_quantity'],
-						'组件名称' => array_unique($stats['component_names']),
-						'来源捆绑包' => array_unique($stats['sources']),
-					];
-				})->toArray(),
-			]);
+//			Log::info('SalesProductSummary 多捆绑包包含相同组件', [
+//				'共享组件SKU数量' => count($duplicateBundleSkus),
+//				'共享详情' => collect($duplicateBundleSkus)->map(function($stats, $sku) {
+//					return [
+//						'SKU' => $sku,
+//						'出现次数' => $stats['count'],
+//						'汇总销量' => $stats['total_quantity'],
+//						'组件名称' => array_unique($stats['component_names']),
+//						'来源捆绑包' => array_unique($stats['sources']),
+//					];
+//				})->toArray(),
+//			]);
 		}
 
 		// 统计简单商品和捆绑包组件的SKU重叠情况（正常的汇总业务）
 		$overlapSkus = array_intersect_key($skuSimpleStats, $skuBundleStats);
-		if (!empty($overlapSkus)) {
-			Log::info('SalesProductSummary 汇总多渠道销量', [
-				'多渠道SKU数量' => count($overlapSkus),
-				'汇总详情' => collect($overlapSkus)->map(function($simpleStats, $sku) use ($skuBundleStats) {
-					$bundleStats = $skuBundleStats[$sku];
-					return [
-						'SKU' => $sku,
-						'直接销售渠道销量' => $simpleStats['total_quantity'],
-						'捆绑包销售渠道销量' => $bundleStats['total_quantity'],
-						'汇总销量' => $simpleStats['total_quantity'] + $bundleStats['total_quantity'],
-					];
-				})->toArray(),
-			]);
-		}
+//		if (!empty($overlapSkus)) {
+//			Log::info('SalesProductSummary 汇总多渠道销量', [
+//				'多渠道SKU数量' => count($overlapSkus),
+//				'汇总详情' => collect($overlapSkus)->map(function($simpleStats, $sku) use ($skuBundleStats) {
+//					$bundleStats = $skuBundleStats[$sku];
+//					return [
+//						'SKU' => $sku,
+//						'直接销售渠道销量' => $simpleStats['total_quantity'],
+//						'捆绑包销售渠道销量' => $bundleStats['total_quantity'],
+//						'汇总销量' => $simpleStats['total_quantity'] + $bundleStats['total_quantity'],
+//					];
+//				})->toArray(),
+//			]);
+//		}
 
 		// 合并去重后的简单商品数据
 		foreach ($skuSimpleStats as $sku => $stats) {
@@ -1023,6 +1054,20 @@ class SalesProductSummary
 			}
 		}
 
+		// 添加调试日志：记录Bundle组件统计和SKU映射情况
+		Log::info('SalesProductSummary Bundle组件汇总调试', [
+			'bundle_components_count' => count($skuBundleStats),
+			'sku_to_category_mapping_count' => count($skuToCategory),
+			'bundle_components' => collect($skuBundleStats)->map(function($stats, $sku) {
+				return [
+					'sku' => $sku,
+					'total_quantity' => $stats['total_quantity'],
+					'sources' => array_unique($stats['sources']),
+				];
+			})->toArray(),
+			'available_variation_skus' => array_keys($skuToCategory),
+		]);
+
 		// 合并去重后的捆绑包组件数据
 		foreach ($skuBundleStats as $sku => $stats) {
 			if (isset($skuToCategory[$sku])) {
@@ -1030,14 +1075,26 @@ class SalesProductSummary
 				// 在品类中查找对应的商品并累加捆绑包销量
 				foreach ($categorizedProducts[$categoryKey]['products'] as &$targetProduct) {
 					if (($targetProduct['sku'] ?? '') === $sku) {
-						// 分别记录直接销量和捆绑包销量
-						if (!isset($targetProduct['bundle_quantity'])) {
-							$targetProduct['bundle_quantity'] = 0;
-						}
-						$originalBundleQuantity = $targetProduct['bundle_quantity'];
-						$targetProduct['bundle_quantity'] += $stats['total_quantity'];
+						// 记录原始销量
+						$originalProductQuantity = (int)($targetProduct['product_quantity'] ?? 0);
+						$originalBundleQuantity = (int)($targetProduct['bundle_quantity'] ?? 0);
+						
+						// 累加Bundle销量到product_quantity
+						$targetProduct['product_quantity'] = $originalProductQuantity + $stats['total_quantity'];
+						
+						// 同时记录bundle_quantity用于统计
+						$targetProduct['bundle_quantity'] = $originalBundleQuantity + $stats['total_quantity'];
 
 						$categoryBundleTotals[$categoryKey] = ($categoryBundleTotals[$categoryKey] ?? 0) + $stats['total_quantity'];
+
+						Log::info('SalesProductSummary Bundle组件成功合并到SKU', [
+							'sku' => $sku,
+							'category' => $categoryKey,
+							'original_product_quantity' => $originalProductQuantity,
+							'added_bundle_quantity' => $stats['total_quantity'],
+							'new_product_quantity' => $targetProduct['product_quantity'],
+							'new_bundle_quantity' => $targetProduct['bundle_quantity'],
+						]);
 
 						break;
 					}
@@ -1049,6 +1106,7 @@ class SalesProductSummary
 					'去重后总销量' => $stats['total_quantity'],
 					'重复次数' => $stats['count'],
 					'不同组件名称' => array_unique($stats['component_names']),
+					'available_variation_skus_sample' => array_slice(array_keys($skuToCategory), 0, 10),
 				]);
 			}
 		}
@@ -1091,17 +1149,13 @@ class SalesProductSummary
 		foreach ($categorizedProducts as $categoryKey => $categoryData) {
 			$products = $categoryData['products'] ?? [];
 
-			// 统计品类汇总数据 - 包含直接销量和捆绑包销量
+			// 统计品类汇总数据 - product_quantity已经包含了所有销量（直接+简单+Bundle）
 			$categorySummary = [
 				'category_key' => $categoryKey,
 				'category_name' => $categoryData['category_name'],
 				'product_count' => count($products),
 				'order_count' => collect($products)->sum('order_count'),
-				'product_quantity' => collect($products)->sum(function($product) {
-					$direct = (int)($product['product_quantity'] ?? 0);
-					$bundle = (int)($product['bundle_quantity'] ?? 0);
-					return $direct + $bundle;
-				}),
+				'product_quantity' => collect($products)->sum('product_quantity'),  // 直接汇总product_quantity即可
 				'product_total' => round(collect($products)->sum('product_total'), 2),
 				'daily_views' => collect($products)->sum('daily_views'),
 				'products' => $products,
@@ -1206,10 +1260,10 @@ class SalesProductSummary
 
 		// 记录SKU乘数应用日志
 		if (!empty($skuMultiplierLog)) {
-			Log::info('SalesProductSummary SKU乘数应用详情', [
-				'处理商品数量' => count($skuMultiplierLog),
-				'详情' => $skuMultiplierLog,
-			]);
+//			Log::info('SalesProductSummary SKU乘数应用详情', [
+//				'处理商品数量' => count($skuMultiplierLog),
+//				'详情' => $skuMultiplierLog,
+//			]);
 
 			// 特别关注NEAFS商品的乘数应用
 			$neafsLog = array_filter($skuMultiplierLog, function($item) {

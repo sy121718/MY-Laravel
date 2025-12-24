@@ -51,7 +51,7 @@ class RepurchaseAnalysisService extends BaseCustomerAnalysisService
                 $join->on('c.id', '=', 'o.customer_id')
                     ->on('c.site_id', '=', 'o.site_id')
                     ->whereIn('o.site_id', $allowedSiteIds)
-                    ->whereIn('o.status', ['completed', 'processing', 'on-hold'])
+                    ->where('o.status', 'completed')
                     ->where('o.total', '>=', 1.0);
             })
             ->whereIn('c.site_id', $allowedSiteIds)

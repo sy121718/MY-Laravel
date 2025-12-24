@@ -33,16 +33,14 @@ class WooApiService
     {
         try {
             $siteConfig = $this->getSiteConfig($siteId);
-            Log::info('siteConfig', $siteConfig);
             // 构建完整的 API URL
             $fullUrl = $this->buildApiUrl($siteConfig['api_url'], $endpoint);
-            Log::info('请求URL', ['url' => $fullUrl, 'params' => $params]);
             // 发送HTTP请求
             $response = Http::withBasicAuth(
                 $siteConfig['consumer_key'],
                 $siteConfig['consumer_secret']
             )
-            ->timeout(30)
+            ->timeout(120)
             ->retry(3, 1000) // 重试3次，间隔1秒
             ->withOptions([
                 'verify' => false, // 开发环境跳过SSL验证
@@ -60,7 +58,6 @@ class WooApiService
             ])
             ->get($fullUrl, $params);
 
-            Log::info('response', $response->json());
             $data = $response->json();
 
             return $data;
@@ -113,9 +110,11 @@ class WooApiService
               . substr($str, 16, 4) . '-'
               . substr($str, 20, 12);
 
-        // 设置Cookie
-        $expire = time() + 60 * 60 * 24 * 7; // 7天有效期
-        setcookie('webtraffic', $uuid, $expire, '/', '', 1);
+        // 设置Cookie(仅在Web环境中)
+        if (php_sapi_name() !== 'cli') {
+            $expire = time() + 60 * 60 * 24 * 7; // 7天有效期
+            setcookie('webtraffic', $uuid, $expire, '/', '', 1);
+        }
 
         return $uuid;
     }

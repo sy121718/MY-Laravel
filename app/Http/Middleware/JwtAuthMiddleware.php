@@ -14,7 +14,7 @@ use Illuminate\Support\Facades\Log;
 
 /**
  * JWT认证中间件 - JWT + Session双重验证
- * 
+ *
  * 认证流程：
  * 1. 从请求中提取Token
  * 2. 验证JWT Token格式和有效性
@@ -40,14 +40,14 @@ class JwtAuthMiddleware
         try {
             // 从请求中提取Token
             $token = $this->getTokenFromRequest($request);
-            
+
             if (!$token) {
                 return $this->unauthorized('Token未提供', 'TOKEN_MISSING');
             }
 
             // 验证JWT Token格式和有效性
             $user = auth('admin')->setToken($token)->authenticate();
-            
+
             if (!$user) {
                 return $this->unauthorized('用户不存在', 'USER_NOT_FOUND');
             }
@@ -58,22 +58,22 @@ class JwtAuthMiddleware
                 ->where('jwt_token', $token)
                 ->where('admin_id', $user->id)
                 ->first();
-            
+
             if (!$session) {
                 return $this->unauthorized('会话不存在，请重新登录', 'SESSION_NOT_FOUND');
             }
-            
+
             // 检查会话状态
             if ($session->status != 1) {
                 return $this->unauthorized('会话已失效，请重新登录', 'SESSION_INACTIVE');
             }
-            
+
             // 检查会话是否过期
             if ($session->expires_at <= $currentTime) {
                 // 调用session过期处理方法，记录日志并清理session
                 return $this->handleSessionExpired($request, $user, $session);
             }
-            
+
             // 验证用户状态
             if ($user->status != 1) {
                 $statusMsg = $user->status == 2 ? '账号已被禁用' : '账号已被封禁';
@@ -92,15 +92,15 @@ class JwtAuthMiddleware
         } catch (TokenExpiredException $e) {
             // 调用token过期处理方法，记录日志并清理session
             return $this->handleTokenExpired($request, $token);
-            
+
         } catch (TokenInvalidException $e) {
             return $this->unauthorized('Token无效', 'TOKEN_INVALID');
-            
+
         } catch (JWTException $e) {
             return $this->unauthorized('Token解析失败', 'TOKEN_ERROR');
-            
+
         } catch (\Exception $e) {
-            return $this->unauthorized('认证失败：' . $e->getMessage(), 'AUTH_ERROR');
+            return $this->unauthorized('认证失败：' .  'AUTH_ERROR');
         }
 
         return $next($request);
@@ -142,14 +142,14 @@ class JwtAuthMiddleware
             // 尝试从token中获取用户信息（即使token过期，仍可能解析出用户ID）
             $payload = auth('admin')->setToken($token)->getPayload();
             $userId = $payload->get('sub');
-            
+
             if ($userId) {
                 // 查找对应的session记录
                 $session = $this->sessionModel
                     ->where('jwt_token', $token)
                     ->where('admin_id', $userId)
                     ->first();
-                
+
                 if ($session) {
                     // 记录token过期日志
                     $this->loginLogModel->create([
@@ -164,22 +164,22 @@ class JwtAuthMiddleware
                         'msg' => 'Token已过期',
                         'session_id' => $session->id
                     ]);
-                    
+
                     // 清理session数据（设置状态为失效）
                     $session->update([
                         'status' => 0, // 0表示失效
                         'last_active_time' => time() * 1000
                     ]);
-                    
+
                 }
             }
         } catch (\Exception $e) {
             // 如果处理过程中出现异常，不影响主流程
         }
-        
+
         return $this->unauthorized('Token已过期', 'TOKEN_EXPIRED');
     }
-    
+
     /**
      * 处理session过期情况
      * 记录登录日志并清理session数据
@@ -200,32 +200,32 @@ class JwtAuthMiddleware
                 'msg' => '会话已过期',
                 'session_id' => $session->id
             ]);
-            
+
             // 清理session数据（设置状态为失效）
             $session->update([
                 'status' => 0, // 0表示失效
                 'last_active_time' => time() * 1000
             ]);
-            
+
         } catch (\Exception $e) {
             // 如果处理过程中出现异常，不影响主流程
         }
-        
+
         return $this->unauthorized('会话已过期，请重新登录', 'SESSION_EXPIRED');
     }
-    
+
     /**
      * 根据User-Agent判断设备类型
      */
     private function getDeviceType(string $userAgent): string
     {
         $userAgent = strtolower($userAgent);
-        
-        if (strpos($userAgent, 'mobile') !== false || 
-            strpos($userAgent, 'android') !== false || 
+
+        if (strpos($userAgent, 'mobile') !== false ||
+            strpos($userAgent, 'android') !== false ||
             strpos($userAgent, 'iphone') !== false) {
             return 'mobile';
-        } elseif (strpos($userAgent, 'tablet') !== false || 
+        } elseif (strpos($userAgent, 'tablet') !== false ||
                   strpos($userAgent, 'ipad') !== false) {
             return 'tablet';
         } else {

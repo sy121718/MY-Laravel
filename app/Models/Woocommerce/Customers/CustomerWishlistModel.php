@@ -48,7 +48,7 @@ class CustomerWishlistModel extends BaseModel
      */
     public function customer()
     {
-        return $this->belongsTo(CustomerModel::class, 'customer_id', 'id');
+        return $this->belongsTo(CustomerModel::class, ['customer_id', 'site_id'], ['id', 'site_id']);
     }
 
     /**
@@ -56,6 +56,6 @@ class CustomerWishlistModel extends BaseModel
      */
     public function product()
     {
-        return $this->belongsTo(ProductModel::class, 'product_id', 'id');
+        return $this->belongsTo(ProductModel::class, ['product_id', 'site_id'], ['id', 'site_id']);
     }
 }

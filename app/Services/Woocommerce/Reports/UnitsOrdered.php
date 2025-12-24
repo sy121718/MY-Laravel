@@ -170,7 +170,7 @@ class UnitsOrdered extends BaseCustomerAnalysisService
                      // 确保订单商品的 site_id = 订单的 site_id
                      ->whereColumn('op.site_id', 'o.site_id');
             })
-            ->whereIn('o.status', ['completed', 'processing', 'on-hold'])
+            ->whereIn('o.status', ['completed', 'processing'])
             ->where('o.total', '>=', 1.0)
             ->whereIn('o.site_id', $allowedSiteIds)
             ->when($startDate && $endDate, function($query) use ($startDate, $endDate) {

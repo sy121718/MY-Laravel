@@ -31,9 +31,9 @@ class OrderProductModel extends BaseModel
 {
     protected $table = 'wc_order_products';
 
-    // 使用WooCommerce原始ID作为主键
-    protected $primaryKey = 'id';
-    public $incrementing = false;
+    // 使用自增主键 u_id，业务唯一键是 (id, order_id, site_id)
+    protected $primaryKey = 'u_id';
+    public $incrementing = true;
     protected $keyType = 'int';
 
     // 禁用Laravel自动时间戳

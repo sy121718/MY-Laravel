@@ -51,9 +51,9 @@ class OrderProductService
             $processedData[] = $productData;
         }
         
-        // 批量upsert数据（使用 id + site_id 作为唯一键）
-        OrderProductModel::upsert($processedData, ['id', 'site_id']);
-        
+        // 批量upsert数据（使用 id + order_id + site_id 作为唯一键，防止不同网站相同订单ID的商品数据覆盖）
+        // 注意：主键是 u_id（自增），唯一索引是 (id, order_id, site_id)
+        OrderProductModel::upsert($processedData, ['id', 'order_id', 'site_id']);
         Log::info('订单商品数据批量 upsert 完成', [
             'processed_count' => count($processedData)
         ]);

@@ -45,7 +45,7 @@ class ReturningCustomersOverallStatsService extends BaseCustomerAnalysisService
                 $join->on('c.id', '=', 'o.customer_id')
                     ->on('c.site_id', '=', 'o.site_id')
                     ->whereIn('o.site_id', $allowedSiteIds)
-                    ->whereIn('o.status', ['completed', 'processing', 'on-hold'])
+                    ->where('o.status', 'completed')
                     ->where('o.total', '>=', 1.0);
 
                 // 添加时间范围筛选
@@ -56,7 +56,10 @@ class ReturningCustomersOverallStatsService extends BaseCustomerAnalysisService
                     ]);
                 }
             })
-            ->leftJoin('wc_order_billing as b', 'o.id', '=', 'b.order_id')
+            ->leftJoin('wc_order_billing as b', function($join) {
+                $join->on('o.id', '=', 'b.order_id')
+                     ->on('o.site_id', '=', 'b.site_id');
+            })
             ->whereIn('c.site_id', $allowedSiteIds)
             ->select([
                 'c.id as customer_id',
@@ -65,7 +68,8 @@ class ReturningCustomersOverallStatsService extends BaseCustomerAnalysisService
                 'o.total',
                 'o.date_created',
                 'b.country as billing_country'
-            ]);
+            ])
+            ->distinct();
 
         // 国家筛选
         if ($billingCountry) {

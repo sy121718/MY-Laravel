@@ -62,7 +62,7 @@ class CustomerShippingModel extends BaseModel
      */
     public function customer(): BelongsTo
     {
-        return $this->belongsTo(CustomerModel::class, 'customer_id');
+        return $this->belongsTo(CustomerModel::class, ['customer_id', 'site_id'], ['id', 'site_id']);
     }
 
 

@@ -20,6 +20,7 @@ Route::prefix('System')->group(function () {
     // 登录相关（不需要认证）
     Route::post('/manage/login', [Manage::class, 'login']);
     Route::get('/manage/captcha', [Manage::class, 'captcha']);
+    Route::get('/manage/logout', [Manage::class, 'logout']);      // 退出登录
 });
 
 // 系统管理模块路由组（需要认证 + 权限验证）
@@ -50,9 +51,6 @@ Route::prefix('System')->middleware(['jwt', 'permission'])->group(function () {
 
     // 管理员管理路由组
     Route::prefix('manage')->group(function () {
-        // 认证相关（必须放在最前面，避免被 /{id} 匹配）
-        Route::get('/logout', [Manage::class, 'logout']);                 // 退出登录
-        
         // 基础CRUD
         Route::get('/', [Manage::class, 'index']);                          // 管理员列表
         Route::get('/all', [Manage::class, 'getAllAdmins']);               // 获取全部管理员-用户其他地方的用户操作做下拉

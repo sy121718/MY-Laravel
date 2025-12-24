@@ -54,11 +54,12 @@ class ProductReviewModel extends BaseModel
 
     /**
      * 评论所属商品
+     * 注：评论表没有site_id，只能通过product_id关联
      */
     public function product(): BelongsTo
     {
         return $this->belongsTo(ProductModel::class, 'product_id', 'id')
-            ->select(['id', 'name', 'sku', 'average_rating', 'rating_count']);
+            ->select(['id', 'site_id', 'name', 'sku', 'average_rating', 'rating_count']);
     }
 
     // ==================== 虚拟属性 ====================

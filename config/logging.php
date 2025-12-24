@@ -55,7 +55,7 @@ return [
         'stack' => [
             'driver' => 'stack',
             'channels' => explode(',', (string) env('LOG_STACK', 'single')),
-            'ignore_exceptions' => false,
+            'ignore_exceptions' => true,  // 忽略日志写入异常,避免覆盖原始错误
         ],
 
         'single' => [
@@ -63,6 +63,8 @@ return [
             'path' => storage_path('logs/laravel.log'),
             'level' => env('LOG_LEVEL', 'debug'),
             'replace_placeholders' => true,
+            'permission' => 0664,  // 设置日志文件权限
+            'locking' => false,  // 禁用文件锁定
         ],
 
         'daily' => [
@@ -71,6 +73,8 @@ return [
             'level' => env('LOG_LEVEL', 'debug'),
             'days' => env('LOG_DAILY_DAYS', 14),
             'replace_placeholders' => true,
+            'permission' => 0664,  // 设置日志文件权限
+            'locking' => false,  // 禁用文件锁定,提高性能
         ],
 
         'slack' => [
@@ -134,6 +138,8 @@ return [
             'level' => env('LOG_LEVEL', 'debug'),
             'days' => 14, // 保留14天
             'replace_placeholders' => true,
+            'permission' => 0664,  // 设置日志文件权限
+            'locking' => false,  // 禁用文件锁定
         ],
 
     ],

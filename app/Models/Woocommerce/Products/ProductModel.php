@@ -253,8 +253,8 @@ class ProductModel extends BaseModel
      */
     public function parent(): BelongsTo
     {
-        return $this->belongsTo(ProductModel::class, 'parent_id', 'id')
-            ->select(['id', 'name', 'sku', 'type']);
+        return $this->belongsTo(ProductModel::class, ['parent_id', 'site_id'], ['id', 'site_id'])
+            ->select(['id', 'site_id', 'name', 'sku', 'type']);
     }
 
     /**
@@ -262,7 +262,7 @@ class ProductModel extends BaseModel
      */
     public function variations(): HasMany
     {
-        return $this->hasMany(ProductModel::class, 'parent_id', 'id')
+        return $this->hasMany(ProductModel::class, ['parent_id', 'site_id'], ['id', 'site_id'])
             ->select(['id', 'parent_id', 'site_id', 'name', 'sku', 'type', 'price', 'status']);
     }
 
@@ -271,7 +271,7 @@ class ProductModel extends BaseModel
      */
     public function orderProducts(): HasMany
     {
-        return $this->hasMany(OrderProductModel::class, 'product_id', 'id')->select('order_id', 'product_id');
+        return $this->hasMany(OrderProductModel::class, ['product_id', 'site_id'], ['id', 'site_id'])->select('order_id', 'product_id', 'site_id');
     }
 
  /**
@@ -279,7 +279,7 @@ class ProductModel extends BaseModel
      */
     public function orderProductsBySku(): HasMany
     {
-        return $this->hasMany(OrderProductModel::class, 'sku', 'sku');
+        return $this->hasMany(OrderProductModel::class, ['sku', 'site_id'], ['sku', 'site_id']);
     }
 
         /**
@@ -287,8 +287,8 @@ class ProductModel extends BaseModel
      */
     public function orders(): HasMany
     {
-        return $this->hasMany(OrderProductModel::class, 'product_id', 'id')
-            ->select('id', 'order_id', 'product_id', 'quantity', 'unit_price', 'total', 'sku', 'product_name', 'meta_data');
+        return $this->hasMany(OrderProductModel::class, ['product_id', 'site_id'], ['id', 'site_id'])
+            ->select('id', 'order_id', 'product_id', 'site_id', 'quantity', 'unit_price', 'total', 'sku', 'product_name', 'meta_data');
     }
 
     /**
@@ -297,7 +297,7 @@ class ProductModel extends BaseModel
      */
     public function ordersBySku(): HasMany
     {
-        return $this->hasMany(OrderProductModel::class, 'sku', 'sku')
+        return $this->hasMany(OrderProductModel::class, ['sku', 'site_id'], ['sku', 'site_id'])
             ->select('id', 'order_id','site_id', 'product_id', 'quantity', 'unit_price', 'total', 'sku', 'product_name', 'meta_data');
     }
 

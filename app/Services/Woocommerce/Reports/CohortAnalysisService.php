@@ -352,7 +352,7 @@ class CohortAnalysisService extends BaseCustomerAnalysisService
                      // 确保订单的 site_id = 客户的 site_id
                      ->whereColumn('o.site_id', 'c.site_id');
             })
-            ->whereIn('o.status', ['completed', 'processing', 'on-hold'])
+            ->where('o.status', 'completed')
             ->where('o.total', '>=', 1.0)
             ->whereIn('o.site_id', $allowedSiteIds)
             ->when($startDate && $endDate, function($query) use ($startDate, $endDate) {

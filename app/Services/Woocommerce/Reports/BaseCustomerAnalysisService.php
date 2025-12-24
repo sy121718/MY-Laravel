@@ -113,7 +113,7 @@ abstract class BaseCustomerAnalysisService
             ->whereIn('site_id', $allowedSiteIds)
             ->whereHas('orders', function ($query) use ($allowedSiteIds, $startDate, $endDate) {
                 // 只过滤有效订单的客户
-                $query->whereIn('status', ['completed', 'processing', 'on-hold'])
+                $query->where('status', 'completed')
                     ->where('total', '>=', 1.0)
                     // 限制订单必须在同一站点
                     ->whereIn('site_id', $allowedSiteIds)
@@ -130,7 +130,7 @@ abstract class BaseCustomerAnalysisService
             })
             ->with(['orders' => function ($query) use ($allowedSiteIds, $startDate, $endDate) {
                 // 只加载有效订单
-                $query->whereIn('status', ['completed', 'processing', 'on-hold'])
+                $query->where('status', 'completed')
                     ->where('total', '>=', 1.0)
                     // 限制订单必须在同一站点
                     ->whereIn('site_id', $allowedSiteIds)
@@ -197,7 +197,7 @@ abstract class BaseCustomerAnalysisService
                     $query->whereIn('site_id', $allowedSiteIds);
                 }
             ])
-            ->whereIn('status', ['completed', 'processing', 'on-hold'])        // 只查询有效订单状态
+            ->where('status', 'completed')                                     // 只查询已完成订单状态
             ->where('total', '>=', 1.0)                                        // 订单金额>=1.00
             ->whereIn('site_id', $allowedSiteIds)                              // 限制订单必须在同一站点
             ->when($startDate && $endDate, function($query) use ($startDate, $endDate) {

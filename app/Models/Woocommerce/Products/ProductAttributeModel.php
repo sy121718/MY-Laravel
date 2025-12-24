@@ -59,11 +59,12 @@ class ProductAttributeModel extends BaseModel
 
     /**
      * 属性所属商品
+     * 注：属性表没有site_id，只能通过product_id关联
      */
     public function product(): BelongsTo
     {
         return $this->belongsTo(ProductModel::class, 'product_id', 'id')
-            ->select(['id', 'name', 'sku', 'type']);
+            ->select(['id', 'site_id', 'name', 'sku', 'type']);
     }
 
     // ==================== 虚拟属性 ====================

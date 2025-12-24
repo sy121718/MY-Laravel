@@ -108,7 +108,7 @@ class CustomerModel extends BaseModel
      */
     public function billing(): HasOne
     {
-        return $this->hasOne(\App\Models\Woocommerce\Customers\CustomerBillingModel::class, 'customer_id');
+        return $this->hasOne(\App\Models\Woocommerce\Customers\CustomerBillingModel::class, ['customer_id', 'site_id'], ['id', 'site_id']);
     }
 
     /**
@@ -116,7 +116,7 @@ class CustomerModel extends BaseModel
      */
     public function shipping(): HasOne
     {
-        return $this->hasOne(\App\Models\Woocommerce\Customers\CustomerShippingModel::class, 'customer_id');
+        return $this->hasOne(\App\Models\Woocommerce\Customers\CustomerShippingModel::class, ['customer_id', 'site_id'], ['id', 'site_id']);
     }
 
 
@@ -125,7 +125,7 @@ class CustomerModel extends BaseModel
      */
     public function wishlist(): HasMany
     {
-        return $this->hasMany(\App\Models\Woocommerce\Customers\CustomerWishlistModel::class, 'customer_id');
+        return $this->hasMany(\App\Models\Woocommerce\Customers\CustomerWishlistModel::class, ['customer_id', 'site_id'], ['id', 'site_id']);
     }
 
     /**
@@ -133,7 +133,7 @@ class CustomerModel extends BaseModel
      */
     public function socialShares(): HasMany
     {
-        return $this->hasMany(\App\Models\Woocommerce\Customers\CustomerSocialShareModel::class, 'customer_id');
+        return $this->hasMany(\App\Models\Woocommerce\Customers\CustomerSocialShareModel::class, ['customer_id', 'site_id'], ['id', 'site_id']);
     }
 
     /**
@@ -141,7 +141,7 @@ class CustomerModel extends BaseModel
      */
     public function externalAccounts(): HasMany
     {
-        return $this->hasMany(\App\Models\Woocommerce\Customers\CustomerExternalAccountModel::class, 'customer_id');
+        return $this->hasMany(\App\Models\Woocommerce\Customers\CustomerExternalAccountModel::class, ['customer_id', 'site_id'], ['id', 'site_id']);
     }
 
     /**
@@ -149,17 +149,18 @@ class CustomerModel extends BaseModel
      */
     public function orders(): HasMany
     {
-        return $this->hasMany(\App\Models\Woocommerce\Orders\OrderModel::class, 'customer_id')->with(['billing','shipping','products']);
+        return $this->hasMany(\App\Models\Woocommerce\Orders\OrderModel::class, ['customer_id', 'site_id'], ['id', 'site_id'])->with(['billing','shipping','products']);
     }
     /**
      * 关联订单
      */
     public function allOrders(): HasMany
     {
-        return $this->hasMany(\App\Models\Woocommerce\Orders\OrderModel::class, 'customer_id')
+        return $this->hasMany(\App\Models\Woocommerce\Orders\OrderModel::class, ['customer_id', 'site_id'], ['id', 'site_id'])
             ->select([
                 'id', 
                 'customer_id', 
+                'site_id',
                 'status', 
                 'currency', 
                 'date_created', 
@@ -174,7 +175,7 @@ class CustomerModel extends BaseModel
                 'billing',
                 'shipping',
                 'products'=>function($query){
-                    $query->select('order_id', 'product_id', 'product_name', 'quantity', 'unit_price', 'total', 'sku', 'image_url');
+                    $query->select('order_id', 'product_id', 'product_name', 'quantity', 'unit_price', 'total', 'sku', 'image_url', 'site_id');
                 }
             ]);
     }

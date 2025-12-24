@@ -73,7 +73,7 @@ class SiteService
     {
         // 获取当前用户信息并检查权限
         $isSuperAdmin = currentUser('is_admin');
-        
+
         if (!$isSuperAdmin) {
             paramError('需要超级管理员权限');
         }
@@ -136,22 +136,14 @@ class SiteService
             $site = $this->siteModel->create($data);
             // 自动将创建者添加到站点权限表
             $this->autoAssignToCreator($adminId, $site->id);
-            
+
             // 同步国家配置
             try {
                 $syncResult = $this->countryTool->syncCountriesFromWooCommerce($site->id);
-                Log::info('站点国家配置同步成功', [
-                    'site_id' => $site->id,
-                    'sync_result' => $syncResult
-                ]);
             } catch (\Exception $syncException) {
-                Log::error('站点国家配置同步失败', [
-                    'site_id' => $site->id,
-                    'error' => $syncException->getMessage()
-                ]);
                 paramError("国家配置同步失败: " . $syncException->getMessage());
             }
-            
+
             DB::commit();
             $site->load(['creator']);
             return $site->toArray();
@@ -181,7 +173,7 @@ class SiteService
                 ->where('admin_id', $adminId)
                 ->where('site_id', $id)
                 ->exists();
-            
+
             if (!$hasPermission) {
                 paramError('无权限修改此站点配置');
             }
@@ -214,7 +206,7 @@ class SiteService
     }
 
     /**
-     * 批量删除站点配置
+     * 批量删除站点配置（级联删除所有关联数据）
      */
     public function batchDelete(array $data): int
     {
@@ -235,14 +227,20 @@ class SiteService
                         ->where('admin_id', $adminId)
                         ->where('site_id', $id)
                         ->exists();
-                    
+
                     if (!$hasPermission) {
                         paramError("无权限删除站点配置：{$site->site_name}");
                     }
                 }
 
+                // 级联删除所有关联数据
+                $this->cascadeDeleteSiteData($id);
+
+                // 最后删除站点配置本身
                 $site->delete();
                 $deletedCount++;
+
+
             }
 
             DB::commit();
@@ -250,8 +248,48 @@ class SiteService
 
         } catch (\Exception $e) {
             DB::rollBack();
+
             throw $e;
         }
+    }
+
+    /**
+     * 级联删除站点的所有关联数据
+     * @param int $siteId 站点ID
+     * @return void
+     */
+    protected function cascadeDeleteSiteData(int $siteId): void
+    {
+        // 1. 删除管理员权限关联
+        DB::table('sys_admin_site')->where('site_id', $siteId)->delete();
+
+        // 2. 删除客户相关数据
+        DB::table('wc_customer_billing')->where('site_id', $siteId)->delete();
+        DB::table('wc_customer_shipping')->where('site_id', $siteId)->delete();
+        DB::table('wc_customer_wishlist')->where('site_id', $siteId)->delete();
+        DB::table('wc_customer_social_shares')->where('site_id', $siteId)->delete();
+        DB::table('wc_customer_external_accounts')->where('site_id', $siteId)->delete();
+        DB::table('wc_customers')->where('site_id', $siteId)->delete();
+
+        // 3. 删除订单相关数据
+        DB::table('wc_order_billing')->where('site_id', $siteId)->delete();
+        DB::table('wc_order_shipping')->where('site_id', $siteId)->delete();
+        DB::table('wc_order_products')->where('site_id', $siteId)->delete();
+        DB::table('wc_order_coupon_lines')->where('site_id', $siteId)->delete();
+        DB::table('wc_order_fee_lines')->where('site_id', $siteId)->delete();
+        DB::table('wc_order_shipping_lines')->where('site_id', $siteId)->delete();
+        DB::table('wc_order_tax_lines')->where('site_id', $siteId)->delete();
+        DB::table('wc_order_refunds')->where('site_id', $siteId)->delete();
+        DB::table('wc_orders')->where('site_id', $siteId)->delete();
+
+        // 4. 删除商品相关数据
+        DB::table('wc_products')->where('site_id', $siteId)->delete();
+        DB::table('wc_categories')->where('site_id', $siteId)->delete();
+        DB::table('wc_tags')->where('site_id', $siteId)->delete();
+        // 5. 删除优惠券数据
+        DB::table('wc_coupons')->where('site_id', $siteId)->delete();
+        // 6. 删除同步日志
+        DB::table('wc_sync_logs')->where('site_id', $siteId)->delete();
     }
 
     /**
@@ -347,7 +385,7 @@ class SiteService
             ->pluck('site_id')
             ->toArray();
 
-     
+
         // 如果用户没有任何站点权限，抛出错误
         return $result ?: paramError('用户没有权限访问任何站点', 403);
     }
@@ -361,11 +399,11 @@ class SiteService
     {
         $adminId = $data['admin_id'] ?? paramError('管理员ID不能为空');
         $siteIds = $data['site_ids'] ?? []; // 允许空数组，用于清空权限
-        
+
         // 验证管理员是否存在
         $admin = $this->adminModel->find($adminId);
         !$admin && paramError('管理员不存在');
-        
+
         DB::beginTransaction();
         try {
             // 先删除该管理员的所有权限（覆盖分配）
@@ -375,12 +413,12 @@ class SiteService
                 DB::commit();
                 return true;
             }
-            
+
             // 验证站点是否存在
             $existingSiteIds = $this->siteModel->whereIn('id', $siteIds)->pluck('id')->toArray();
             $invalidSiteIds = array_diff($siteIds, $existingSiteIds);
             !empty($invalidSiteIds) && paramError('站点ID不存在: ' . implode(', ', $invalidSiteIds));
-            
+
             // 准备插入数据
             $insertData = [];
             foreach ($siteIds as $siteId) {
@@ -389,13 +427,13 @@ class SiteService
                     'site_id' => $siteId
                 ];
             }
-            
+
             // 批量插入新权限
             $this->adminSiteModel->insert($insertData);
-            
+
             DB::commit();
             return true;
-            
+
         } catch (\Exception $e) {
             DB::rollBack();
             throw $e;
@@ -411,11 +449,11 @@ class SiteService
     {
         $adminId = $data['admin_id'] ?? paramError('管理员ID不能为空');
         $siteIds = $data['site_ids'] ?? null;
-        
+
         // 验证管理员是否存在
         $admin = $this->adminModel->find($adminId);
         !$admin && paramError('管理员不存在');
-        
+
         DB::beginTransaction();
         try {
             $query = $this->adminSiteModel->where('admin_id', $adminId);
@@ -427,10 +465,10 @@ class SiteService
                 $query->whereIn('site_id', $siteIds);
             }
             $deletedCount = $query->delete();
-            
+
             DB::commit();
             return $deletedCount;
-            
+
         } catch (\Exception $e) {
             DB::rollBack();
             throw $e;
@@ -465,7 +503,7 @@ class SiteService
                 ->where('admin_id', $adminId)
                 ->where('site_id', $siteId)
                 ->exists();
-            
+
             // 如果不存在，则创建
             if (!$exists) {
                 $this->adminSiteModel->create([
@@ -473,7 +511,7 @@ class SiteService
                     'site_id' => $siteId
                 ]);
             }
-            
+
             return true;
         } catch (\Exception $e) {
             throw $e;
@@ -489,12 +527,10 @@ class SiteService
     public function getSiteIds($adminId): array
     {
         // 添加调试信息
-        \Log::info('getSiteIds called', ['admin_id' => $adminId]);
-        
+
         $result = $this->adminSiteModel->where('admin_id', $adminId)->pluck('site_id')->toArray();
-        
-        \Log::info('getSiteIds result', ['result' => $result]);
-        
+
+
         return $result;
     }
 

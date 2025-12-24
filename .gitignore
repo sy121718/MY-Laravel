@@ -1,6 +1,6 @@
 
 .DS_Store
-.env
+
 .env.backup
 .env.production
 .phpactor.json
@@ -10,6 +10,7 @@
 /.cursor
 /.fleet
 /.idea
+/docs
 /.nova
 /.phpunit.cache
 /.zed
@@ -23,4 +24,6 @@
 Homesteagd.json
 Homestead.yaml
 Thumbs.db
+/CLAUDE.md
+/README.md
 

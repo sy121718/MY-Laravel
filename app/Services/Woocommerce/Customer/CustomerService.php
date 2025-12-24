@@ -37,6 +37,9 @@ class CustomerService
 
     public function Customers(int $siteId, array $params = [])
     {
+        // 取消脚本执行时间限制（防止大量数据同步超时）
+        set_time_limit(0);
+        
         try {
             $currentPage = $params['page'] ?? 1;
             $totalCount = $params['_total_count'] ?? 0; // 累计计数器
@@ -258,6 +261,44 @@ class CustomerService
         });
 
         }
+
+
+
+
+
+         /**
+     * 订单列表（
+     * @param array $data ['page', 'limit', 'username', 'status', 'email']
+     * @return mixed
+     */
+    public function getList(array $data)
+    {
+        $page = $data['page'] ?? 1;
+        $limit = $data['limit'] ?? 10;
+        $whereBuilder = $this->customerModel->parseWhere($data, true);
+        $orderBuilder = $this->customerModel->parseOrder($data, true);
+        $searchKeyword = $data['search'] ?? false;
+        
+        // 获取用户有权限的站点ID列表
+        $userSiteIds = $this->siteService->getUserSiteIds();
+       
+        // 构建查询
+        $query = $this->customerModel
+            ->with(['site','billing','shipping','wishlist','orders'])
+            ->withCount(['orders as order_count'])
+            ->withSum(['orders as total_spent'], 'total')
+            ->whereIn('site_id', $userSiteIds) // 限制查询用户有权限的站点
+            ->when($searchKeyword, fn($q) => $q->whereMultiLike($searchKeyword))
+            ->tap($whereBuilder ?: fn() => null)
+            ->tap($orderBuilder);
+
+
+
+        // 执行查询
+        $result = $query->paginate($limit, ['*'], 'page', $page);
+        return $result;
+    }
+
 
     /**
      * 根据数据库字段获取需要的API字段
@@ -651,6 +692,19 @@ class CustomerService
     protected function insertGuestCustomer(int $siteId): void
     {
         try {
+            // 先检查是否已存在访客记录
+            $existingGuest = CustomerModel::where('id', 0)
+                ->where('site_id', $siteId)
+                ->first();
+
+            if ($existingGuest) {
+                Log::info('访客客户记录已存在，跳过插入', [
+                    'site_id' => $siteId,
+                    'customer_id' => 0
+                ]);
+                return;
+            }
+
             // 创建访客客户数据
             $guestCustomer = [
                 'id' => 0, // 固定ID为0
@@ -672,27 +726,27 @@ class CustomerService
                 'account_level' => '',
                 'is_guest' => 1,
                 'preferred_shipping_method' => '',
-                'date_created' => now(),
-                'date_created_gmt' => now(),
-                'date_modified' => now(),
-                'date_modified_gmt' => now(),
-                'created_at' => now(),
-                'updated_at' => now(),
+                'date_created' => now()->toDateTimeString(),
+                'date_created_gmt' => now()->toDateTimeString(),
+                'date_modified' => now()->toDateTimeString(),
+                'date_modified_gmt' => now()->toDateTimeString(),
             ];
 
-            // 使用upsert方法，如果存在就更新，不存在就插入
-            CustomerModel::upsert([$guestCustomer], ['id', 'site_id']);
+            // 使用insert直接插入
+            $result = DB::table('wc_customers')->insert($guestCustomer);
 
-            Log::info('访客客户记录已处理', [
+            Log::info('访客客户记录插入结果', [
                 'site_id' => $siteId,
                 'customer_id' => 0,
-                'email' => $guestCustomer['email']
+                'email' => $guestCustomer['email'],
+                'result' => $result
             ]);
 
         } catch (\Exception $e) {
             Log::error('处理访客客户记录失败', [
                 'site_id' => $siteId,
-                'error' => $e->getMessage()
+                'error' => $e->getMessage(),
+                'trace' => $e->getTraceAsString()
             ]);
             // 不抛出异常，避免影响主要同步流程
         }

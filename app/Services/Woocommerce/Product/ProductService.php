@@ -36,6 +36,9 @@ class ProductService
 
     public function Products(int $siteId, array $params = [])
     {
+        // 取消脚本执行时间限制（防止大量数据同步超时）
+        set_time_limit(0);
+        
         try {
             $currentPage = $params['page'] ?? 1;
             $totalCount = $params['_total_count'] ?? 0; // 累计计数器

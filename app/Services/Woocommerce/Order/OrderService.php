@@ -1,5 +1,7 @@
 <?php
 
+declare(strict_types=1);
+
 namespace App\Services\Woocommerce\Order;
 
 use App\Models\Woocommerce\Orders\OrderModel;
@@ -41,23 +43,25 @@ class OrderService
  */
 public function Orders(int $siteId, array $params = [])
 {
+
+    set_time_limit(0);
+
     try {
         $currentPage = $params['page'] ?? 1;
         $totalCount = $params['_total_count'] ?? 0; // 累计计数器
-        
+
         //  确保字段筛选参数（外部传入的params可能不含_fields，补充默认值）
         $params['_fields'] = self::getFields();
-        
+
         // 调用API获取当前页数据
         $orderData = $this->wooApiService->get('orders', $siteId, $params);
 // return $orderData;
         $dataCount = count($orderData);
-          
+
         // 若当前页有数据，先存储；否则终止循环
         if ($dataCount > 0) {
             $this->buildOrderData($orderData, $siteId); // 存储当前页数据
             $totalCount += $dataCount; // 累加计数
-            
             // 准备下一页参数，递归调用自身（继续同步下一页）
             $nextPageParams = $params;
             $nextPageParams['page'] = $currentPage + 1; // 页码+1
@@ -65,7 +69,7 @@ public function Orders(int $siteId, array $params = [])
             return $this->Orders($siteId, $nextPageParams); // 递归触发下一页
         } else {
             // 无数据时，说明所有页同步完成，返回总数量
-            
+
             // 记录同步日志（整个同步任务完成后只记录一条）
             $this->syncLogModel->insert([
                 'site_id' => $siteId,
@@ -81,10 +85,10 @@ public function Orders(int $siteId, array $params = [])
                 'created_at' => now(),
                 'updated_at' => now(),
             ]);
-            
+
             return ['count' => $totalCount];
         }
-        
+
     } catch (\Exception $e) {
         Log::error('订单分页同步失败', [
             'site_id' => $siteId,
@@ -109,7 +113,7 @@ public function Orders(int $siteId, array $params = [])
         }
 
         $startTime = microtime(true);
-  
+
         // 批量数据收集数组
         $allOrderMainData = [];
         $allBillingData = [];
@@ -136,13 +140,18 @@ public function Orders(int $siteId, array $params = [])
                 $order['meta_data'] ?? []
             );
 
+            // 如果 customer_id 为 0，尝试通过账单信息匹配客户ID
+            // 如果匹配不到，会自动创建新客户
+            if (($orderMainData['customer_id'] ?? 0) == 0 && !empty($order['billing']['email'])) {
+                $customerId = $this->matchCustomerByBillingData($order['billing'], $siteId);
+                $orderMainData['customer_id'] = $customerId;
+            }
+
             //  处理地址数据
             $this->processBillingData($order, $allBillingData, $orderId, $siteId);
             $this->processShippingData($order, $allShippingData, $orderId, $siteId);
-
             //  处理商品数据
             $this->processProductData($order, $allProductData, $orderId, $siteId);
-
             //  处理税收、运费、费用、优惠券数据
             $this->processTaxLineData($order, $allTaxLineData, $orderId, $siteId);
             $this->processShippingLineData($order, $allShippingLineData, $orderId, $siteId);
@@ -188,13 +197,12 @@ public function Orders(int $siteId, array $params = [])
                 usort($allOrderMainData, function($a, $b) {
                     return $a['id'] <=> $b['id'];
                 });
-                
                 // 分批处理
                 $chunks = array_chunk($allOrderMainData, 100);
                 foreach ($chunks as $index => $chunk) {
                     $retries = 3;
                     $attempt = 0;
-                    
+
                     while ($attempt < $retries) {
                         try {
                             $this->orderModel->upsert($chunk, ['id', 'site_id']);
@@ -214,13 +222,12 @@ public function Orders(int $siteId, array $params = [])
                             }
                         }
                     }
-                    
+
                     if ($index < count($chunks) - 1) {
                         usleep(10000);
                     }
                 }
             }
-
             // 子服务批量处理
             $this->billingService->syncBilling($allBillingData);
             $this->shippingService->syncShipping($allShippingData);
@@ -529,7 +536,7 @@ public function Orders(int $siteId, array $params = [])
         $whereBuilder = $this->orderModel->parseWhere($data, true);
         $orderBuilder = $this->orderModel->parseOrder($data, true);
         $searchKeyword = $data['search'] ?? false;
-        
+
         $query = $this->orderModel
             ->with(['site', 'billing', 'products', 'couponLines'])
             ->where(function($query) use ($userSiteIds) {
@@ -617,14 +624,14 @@ public function Orders(int $siteId, array $params = [])
     {
         try {
             $orderId = $data['id'] ??paramError('订单ID不能为空,请检查传入值');
-            
+
             // 获取用户有权限的站点ID列表
             $userSiteIds = $this->siteService->getUserSiteIds();
             // 如果用户没有任何站点权限，抛出错误
             if (empty($userSiteIds)) {
                 paramError('用户没有权限访问任何站点', 403);
             }
-            
+
             // 查询订单详情，包含所有关联数据
             $result = $this->orderModel
                 ->with([
@@ -660,6 +667,94 @@ public function Orders(int $siteId, array $params = [])
             ]);
             throw $e;
         }
+    }
+
+    /**
+     * 通过账单原始数据匹配或创建客户
+     * 匹配逻辑：
+     * 1. 优先使用邮箱匹配，如果有多个匹配结果，取 ID 最大的
+     * 2. 如果邮箱未匹配到，尝试通过姓名匹配
+     * 3. 如果仍未匹配到，使用账单数据创建新客户
+     *
+     * @param array $billingData 账单原始数据
+     * @param int $siteId 站点ID
+     * @return int 客户ID（匹配到的或新创建的）
+     */
+    protected function matchCustomerByBillingData(array $billingData, int $siteId): int
+    {
+        $email = $billingData['email'] ?? '';
+        $firstName = $billingData['first_name'] ?? '';
+        $lastName = $billingData['last_name'] ?? '';
+
+        // 优先通过邮箱精确匹配
+        if (!empty($email)) {
+            $customerId = DB::table('wc_customers')
+                ->where('site_id', $siteId)
+                ->where('email', $email)
+                ->orderBy('id', 'desc')
+                ->value('id');
+
+            if ($customerId) {
+                return $customerId;
+            }
+        }
+
+        // 如果邮箱未匹配到，尝试通过姓名匹配（备用逻辑）
+        if (!empty($firstName) && !empty($lastName)) {
+            $customerId = DB::table('wc_customers')
+                ->where('site_id', $siteId)
+                ->where('first_name', $firstName)
+                ->where('last_name', $lastName)
+                ->orderBy('id', 'desc')
+                ->value('id');
+
+            if ($customerId) {
+                return $customerId;
+            }
+        }
+
+        // 如果都未匹配到，创建新客户
+        return $this->createCustomerFromBilling($billingData, $siteId);
+    }
+
+    /**
+     * 从账单数据创建新客户
+     *
+     * @param array $billingData 账单原始数据
+     * @param int $siteId 站点ID
+     * @return int 新创建的客户ID
+     */
+    protected function createCustomerFromBilling(array $billingData, int $siteId): int
+    {
+        // 获取同一站点下最大的客户ID，+1 作为新客户ID
+        $maxCustomerId = DB::table('wc_customers')
+            ->where('site_id', $siteId)
+            ->max('id') ?? 0;
+        $newCustomerId = $maxCustomerId + 1;
+        $customerData = [
+            'id' => $newCustomerId,
+            'site_id' => $siteId,
+            'email' => $billingData['email'] ?? '',
+            'first_name' => $billingData['first_name'] ?? '',
+            'last_name' => $billingData['last_name'] ?? '',
+            'username' => $billingData['email'] ?? '',
+            'role' => 'customer',
+            'is_paying_customer' => 0,
+            'is_guest' => 1,
+            'source_type' => 'order_auto_created',
+            'date_created' => now()->toDateTimeString(),
+            'date_modified' => now()->toDateTimeString(),
+        ];
+
+        DB::table('wc_customers')->insert($customerData);
+        Log::info('从订单账单自动创建客户', [
+            'site_id' => $siteId,
+            'customer_id' => $newCustomerId,
+            'email' => $customerData['email'],
+            'name' => trim($customerData['first_name'] . ' ' . $customerData['last_name'])
+        ]);
+
+        return $newCustomerId;
     }
 
 }

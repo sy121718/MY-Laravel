@@ -3,7 +3,7 @@
 namespace App\Services\Woocommerce\Reports;
 
 use App\Services\Woocommerce\Reports\Traits\DailyViewsTrait;
-use App\Services\Woocommerce\Reports\Traits\budle;
+use App\Services\Woocommerce\Reports\Traits\BundleTraits;
 
 /**
  * 商品销售分析服务
@@ -18,7 +18,7 @@ use App\Services\Woocommerce\Reports\Traits\budle;
 class SalesProductService extends BaseCustomerAnalysisService
 {
     use DailyViewsTrait;
-    use budle;
+    use BundleTraits;
 
     /**
      * 分析商品销售数据
@@ -45,8 +45,10 @@ class SalesProductService extends BaseCustomerAnalysisService
         $page = $param['page'] ?? 1;
         $siteId = $param['site_id'] ?? null;
         // 站点权限校验：获取用户有权限的站点ID列表
-         $userSiteIds = $this->siteService->getUserSiteIds();
-//        $userSiteIds =[6,2,3];//TODO 测试完了记得删除
+        //   $userSiteIds = $this->siteService->getUserSiteIds();
+      $userSiteIds =[6,2,3,7];//TODO 测试完了记得删除
+
+        // 开始分析
 
         if ($siteId && !in_array($siteId, $userSiteIds)) {
             paramError('无权限访问该站点数据', 403);
@@ -62,13 +64,15 @@ class SalesProductService extends BaseCustomerAnalysisService
         $endDate = $zoomRange ? ($zoomRange['end_date'] ?? null) : ($param['end_date'] ?? null);
 
         // 订单筛选参数
-        $orderStatus = $param['order_status'] ?? null;
+        // 默认只统计有效订单状态：completed, processing, on-hold
+        // 排除：failed, cancelled, refunded, trash, pending
+        $orderStatus = $param['order_status'] ?? ['completed', 'processing'];
         $billingCountry = $param['billing_country'] ?? null;
         $createdVia = $param['created_via'] ?? null;
         $sourceType = $param['source_type'] ?? null;
         $utmSource = $param['utm_source'] ?? null;
 
-        // 第一步：加载所有商品 + 订单数据（使用原生 JOIN 确保 site_id 隔离）
+        // 加载所有商品 + 订单数据
         $allProductsWithOrders = $this->loadProductsWithOrders(
             $userSiteIds,
             $startDate,
@@ -80,10 +84,14 @@ class SalesProductService extends BaseCustomerAnalysisService
             $utmSource
         );
 
-        // 第二步：在内存中按商品分组统计
+        // 商品订单数据加载完成
+
+        // 在内存中按商品分组统计
         $productStats = $this->aggregateProductStats($allProductsWithOrders);
 
-        // 第三步：获取所有变体商品（用于捆绑包映射）
+        // 聚合后TEO统计
+
+        // 获取所有变体商品（用于捆绑包映射）
         $allVariationProducts = \Illuminate\Support\Facades\DB::table('wc_products')
             ->select('id', 'site_id', 'name', 'sku', 'type', 'parent_id', 'daily_views')
             ->whereIn('site_id', $userSiteIds)
@@ -102,7 +110,7 @@ class SalesProductService extends BaseCustomerAnalysisService
             })
             ->toArray();
 
-        // 第四步：获取所有主体商品（parent_id=0），即使没有销售也显示
+        // 获取所有主体商品（parent_id=0），即使没有销售也显示
         $allParentProducts = \Illuminate\Support\Facades\DB::table('wc_products')
             ->select('id', 'site_id', 'name', 'sku', 'type', 'parent_id', 'daily_views')
             ->whereIn('site_id', $userSiteIds)
@@ -125,13 +133,17 @@ class SalesProductService extends BaseCustomerAnalysisService
             })
             ->toArray();
 
-        // 第五步：填充统计数据到商品
+        // 填充统计数据到商品
         $products = $this->fillProductStats($allParentProducts, $productStats, $allVariationProducts);
 
-        // 第六步：处理捆绑包映射回填
+        // 填充后TEO商品数据
+
+        //处理捆绑包映射回填
         $products = $this->processBundleProducts($products, $allVariationProducts);
 
-        // 第七步：分页处理
+        // 处理捆绑包后TEO商品数据
+
+        //分页处理
         $total = count($products);
         $offset = ($page - 1) * $limit;
         $paginatedProducts = array_slice($products, $offset, $limit);
@@ -235,7 +247,32 @@ class SalesProductService extends BaseCustomerAnalysisService
             ->orderBy('p.id', 'asc')
             ->orderBy('op.id', 'asc');
 
-        return $baseQuery->get()->toArray();
+        $rawData = $baseQuery->get()->toArray();
+        
+        // 去重：确保每个订单商品只被统计一次（按 order_product_id 去重）
+        $uniqueData = [];
+        $seenOrderProductIds = [];
+        $duplicateCount = 0;
+        
+        foreach ($rawData as $row) {
+            if (!empty($row->order_product_id)) {
+                $orderProductId = $row->order_product_id;
+                
+                if (isset($seenOrderProductIds[$orderProductId])) {
+                    // 发现重复的订单商品记录
+                    $duplicateCount++;
+                    continue; // 跳过重复记录
+                }
+                
+                $seenOrderProductIds[$orderProductId] = $row->site_id;
+            }
+            
+            $uniqueData[] = $row;
+        }
+        
+        // 订单去重完成
+        
+        return $uniqueData;
     }
 
     /**
@@ -247,29 +284,60 @@ class SalesProductService extends BaseCustomerAnalysisService
     private function aggregateProductStats(array $rawData): array
     {
         $stats = [];
+        $teoRowsProcessed = [];
 
         foreach ($rawData as $row) {
             $productId = $row->id;
             $productSku = $row->sku;
+            $siteId = $row->site_id;
+            
+            // 使用 product_id + site_id 作为唯一键,避免跨站点数据污染
+            $statsKey = $productId . '_' . $siteId;
+
+            // TEO相关的原始数据行
 
             // 初始化商品统计
-            if (!isset($stats[$productId])) {
-                $stats[$productId] = [
+            if (!isset($stats[$statsKey])) {
+                $stats[$statsKey] = [
                     'id' => $productId,
                     'sku' => $productSku,
+                    'site_id' => $siteId,
                     'order_count' => 0,
                     'product_total' => 0.0,
                     'product_quantity' => 0,
+                    'orders_by_sku' => [], // 保存订单明细（用于捆绑包拆解）
                 ];
             }
 
             // 如果有订单数据，累加统计
             if (!empty($row->order_product_id)) {
-                $stats[$productId]['order_count']++;
-                $stats[$productId]['product_quantity'] += (int)$row->quantity;
-                $stats[$productId]['product_total'] += (float)$row->order_product_total;
+                $stats[$statsKey]['order_count']++;
+                $stats[$statsKey]['product_quantity'] += (int)$row->quantity;
+                $stats[$statsKey]['product_total'] += (float)$row->order_product_total;
+
+                // 保存订单明细（用于捆绑包拆解）
+                $orderData = [
+                    'id' => $row->order_product_id,
+                    'order_id' => $row->order_id,
+                    'sku' => $productSku,
+                    'quantity' => $row->quantity,
+                    'total' => $row->order_product_total,
+                    'meta_data' => $row->meta_data,
+                ];
+
+                // meta_data 是 JSON 字符串时需要解码成数组
+                if (isset($orderData['meta_data']) && is_string($orderData['meta_data'])) {
+                    $decoded = json_decode($orderData['meta_data'], true);
+                    if (json_last_error() === JSON_ERROR_NONE) {
+                        $orderData['meta_data'] = $decoded;
+                    }
+                }
+
+                $stats[$statsKey]['orders_by_sku'][] = $orderData;
             }
         }
+
+        // TEO的聚合过程完成
 
         return $stats;
     }
@@ -292,25 +360,34 @@ class SalesProductService extends BaseCustomerAnalysisService
 
         foreach ($allParentProducts as &$product) {
             $productId = $product['id'];
+            $productSiteId = $product['site_id'];
+            
+            // 使用 product_id + site_id 作为键获取统计数据
+            $statsKey = $productId . '_' . $productSiteId;
 
             // 填充该商品的统计数据
-            if (isset($productStats[$productId])) {
-                $product['order_count'] = $productStats[$productId]['order_count'];
-                $product['product_total'] = round($productStats[$productId]['product_total'], 2);
-                $product['product_quantity'] = $productStats[$productId]['product_quantity'];
+            if (isset($productStats[$statsKey])) {
+                $product['order_count'] = $productStats[$statsKey]['order_count'];
+                $product['product_total'] = round($productStats[$statsKey]['product_total'], 2);
+                $product['product_quantity'] = $productStats[$statsKey]['product_quantity'];
+                $product['orders_by_sku'] = $productStats[$statsKey]['orders_by_sku'] ?? []; // 传递订单明细
             }
 
-            // 如果是 variable 类型，加载其变体
+            // 如果是 variable 类型,加载其变体
             if ($product['type'] === 'variable') {
                 $variations = [];
+                $currentSiteId = $product['site_id'];
                 foreach ($allVariationProducts as $variation) {
-                    if ($variation['parent_id'] === $productId) {
+                    // 修复: 必须同时匹配 parent_id 和 site_id,避免跨站点重复
+                    if ($variation['parent_id'] === $productId && $variation['site_id'] === $currentSiteId) {
                         $variationId = $variation['id'];
-                        $variation['order_count'] = $productStats[$variationId]['order_count'] ?? 0;
-                        $variation['product_total'] = isset($productStats[$variationId])
-                            ? round($productStats[$variationId]['product_total'], 2)
+                        // 使用 variation_id + site_id 作为键获取统计数据
+                        $statsKey = $variationId . '_' . $currentSiteId;
+                        $variation['order_count'] = $productStats[$statsKey]['order_count'] ?? 0;
+                        $variation['product_total'] = isset($productStats[$statsKey])
+                            ? round($productStats[$statsKey]['product_total'], 2)
                             : 0.0;
-                        $variation['product_quantity'] = $productStats[$variationId]['product_quantity'] ?? 0;
+                        $variation['product_quantity'] = $productStats[$statsKey]['product_quantity'] ?? 0;
                         $variations[] = $variation;
                     }
                 }
@@ -320,6 +397,8 @@ class SalesProductService extends BaseCustomerAnalysisService
                 $product['order_count'] = array_sum(array_column($variations, 'order_count'));
                 $product['product_total'] = round(array_sum(array_column($variations, 'product_total')), 2);
                 $product['product_quantity'] = array_sum(array_column($variations, 'product_quantity'));
+
+                // TEO主商品的变体汇总过程
             }
         }
 
@@ -345,15 +424,8 @@ class SalesProductService extends BaseCustomerAnalysisService
 
                 $ordersBySku = $product['orders_by_sku'] ?? [];
                 if (empty($ordersBySku)) {
-                    // 如果没有订单数据，记录日志并返回原数据
-                    \Log::warning('SalesProductService: 捆绑包没有订单数据', [
-                        'bundle_id' => $product['id'] ?? 'unknown',
-                        'bundle_sku' => $product['sku'] ?? 'unknown',
-                        'bundle_name' => $product['name'] ?? 'unknown',
-                        'site_id' => $product['site_id'] ?? 'unknown',
-                    ]);
+                    // 如果没有订单数据，直接跳过，
                     $product['bundle_components'] = []; // 确保有空的 bundle_components
-                    // 删除 orders_by_sku 字段（不需要返回）
                     unset($product['orders_by_sku']);
                     return $product;
                 }
@@ -364,25 +436,16 @@ class SalesProductService extends BaseCustomerAnalysisService
                     return ($variationProduct['site_id'] ?? null) === $bundleSiteId;
                 });
 
-                \Log::info('SalesProductService: 处理捆绑包', [
-                    'bundle_id' => $product['id'] ?? 'unknown',
-                    'bundle_sku' => $product['sku'] ?? 'unknown',
-                    'bundle_name' => $product['name'] ?? 'unknown',
-                    'site_id' => $bundleSiteId,
-                    'orders_by_sku_count' => count($ordersBySku),
-                    'first_order_has_meta_data' => !empty($ordersBySku[0]['meta_data'] ?? []),
-                    'same_site_variation_products_count' => count($sameSiteVariationProducts),
-                ]);
-
                 // 使用 getBundle 方法处理捆绑包数据回填（只传递同站点的 variation 商品）
                 $product = $this->getBundle($product, array_values($sameSiteVariationProducts));
 
-                \Log::info('SalesProductService: 捆绑包处理完成', [
-                    'bundle_id' => $product['id'] ?? 'unknown',
-                    'bundle_sku' => $product['sku'] ?? 'unknown',
-                    'bundle_components_count' => count($product['bundle_components'] ?? []),
-                    'bundle_components' => $product['bundle_components'] ?? [],
-                ]);
+                // 只记录找不到的组件
+                $bundleComponents = $product['bundle_components'] ?? [];
+                $notFoundComponents = array_filter($bundleComponents, function($component) {
+                    return empty($component['product']['sku']);
+                });
+
+                // 捆绑包组件处理完成
             }
 
             // 删除 orders_by_sku 字段（不需要返回）

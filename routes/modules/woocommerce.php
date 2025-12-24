@@ -24,7 +24,6 @@ use App\Http\Controllers\Woocommerce\Reports;
         // 获取用户自己的站点配置列表
         Route::get('list', [Site::class, 'myList']);
         Route::get('dropdown', [Site::class, 'selectSite']);
-        
         // 获取所有站点配置列表（超管权限）
         Route::get('all', [Site::class, 'index']);
         // 获取站点配置详情
@@ -58,14 +57,14 @@ use App\Http\Controllers\Woocommerce\Reports;
 
 
     Route::prefix('products')->group(function () {
-        Route::post('sync', [Product::class, 'getProducts']);
+        Route::match(['GET', 'POST'], 'sync', [Product::class, 'getProducts']);
         Route::get('list', [Product::class, 'list']);
         Route::get('find', [Product::class, 'findProducts']);
         Route::get('categoriesAll', [Product::class, 'categoriesAll']);
 
     });
     Route::prefix('customers')->group(function () {
-        Route::post('sync', [Customer::class, 'getCustomers']);
+        Route::match(['GET', 'POST'], 'sync', [Customer::class, 'getCustomers']);
         Route::get('list', [Customer::class, 'list']);
         Route::get('info/{id}', [Customer::class, 'CustomerInfo']);
         Route::get('find', [Customer::class, 'findCustomers']);
@@ -79,7 +78,7 @@ use App\Http\Controllers\Woocommerce\Reports;
 
 
     Route::prefix('orders')->group(function () {
-        Route::post('sync', [Order::class, 'getOrders']);
+        Route::match(['GET', 'POST'], 'sync', [Order::class, 'getOrders']);
         Route::get('list', [Order::class, 'list']);
         Route::get('find', [Order::class, 'findOrders']);
 

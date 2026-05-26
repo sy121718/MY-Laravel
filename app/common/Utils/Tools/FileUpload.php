@@ -1,7 +1,7 @@
 <?php
 declare(strict_types=1);
 
-namespace common\Utils\Tools;
+namespace App\common\Utils\Tools;
 
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Storage;

@@ -1,10 +1,17 @@
 <?php
+declare(strict_types=1);
 
 namespace App\Http\Requests;
 
-use Illuminate\Foundation\Http\FormRequest;
+use App\Http\Requests\BaseRequest;
+use App\Service\Notice\Dto\CreateNoticeDto;
+use App\Service\Notice\Dto\UpdateNoticeDto;
 
-class NoticeRequest extends FormRequest
+/**
+ * 通知请求验证器
+ * 字段定义来源 DTO：CreateNoticeDto, UpdateNoticeDto
+ */
+class NoticeRequest extends BaseRequest
 {
     /**
      * 确定用户是否有权限进行此请求
@@ -12,6 +19,22 @@ class NoticeRequest extends FormRequest
     public function authorize(): bool
     {
         return true;
+    }
+
+    /**
+     * 获取关联的 DTO 类名
+     */
+    protected function getDtoClass(): ?string
+    {
+        $method = $this->method();
+        $hasId = (bool) $this->input('id');
+
+        return match(true) {
+            $method === 'POST' && !$hasId => CreateNoticeDto::class,
+            $method === 'POST' && $hasId => UpdateNoticeDto::class,
+            $method === 'PUT' || $method === 'PATCH' => UpdateNoticeDto::class,
+            default => null,
+        };
     }
 
     /**
@@ -30,8 +53,6 @@ class NoticeRequest extends FormRequest
             'target_type' => 'required|in:all,role,user,department',
             'target_ids' => 'nullable|array',
             'target_ids.*' => 'integer|min:1',
-            'page' => 'nullable|integer|min:1',
-            'limit' => 'nullable|integer|min:1|max:100',
             'ids' => 'required|array',
             'ids.*' => 'integer|min:1'
         ];
@@ -51,16 +72,17 @@ class NoticeRequest extends FormRequest
             $rules = ['id' => 'required|integer|min:1'];
         } elseif ($this->isMethod('get')) {
             // GET请求 - 列表查询或详情查询
-            $rules = [
-                'page' => 'nullable|integer|min:1',
-                'limit' => 'nullable|integer|min:1|max:100',
-                'title' => 'nullable|string|max:255',
-                'type' => 'nullable|in:System,user,announcement',
-                'priority' => 'nullable|in:low,normal,high,urgent',
-                'status' => 'nullable|in:0,1',
-                'date_from' => 'nullable|date',
-                'date_to' => 'nullable|date|after_or_equal:date_from',
-            ];
+            $rules = array_merge(
+                $this->getPaginationRules(),
+                $this->getStatusRules(),
+                [
+                    'title' => 'nullable|string|max:255',
+                    'type' => 'nullable|in:System,user,announcement',
+                    'priority' => 'nullable|in:low,normal,high,urgent',
+                    'date_from' => 'nullable|date',
+                    'date_to' => 'nullable|date|after_or_equal:date_from',
+                ]
+            );
         }
 
         return $rules;
@@ -132,7 +154,7 @@ class NoticeRequest extends FormRequest
     /**
      * 准备验证数据 - 将路由参数合并到验证数据中
      */
-    protected function prepareForValidation()
+    protected function prepareForValidationInternal(): void
     {
         if ($this->route('id')) {
             $this->merge([

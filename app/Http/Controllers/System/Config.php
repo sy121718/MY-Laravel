@@ -4,100 +4,71 @@ declare(strict_types=1);
 namespace App\Http\Controllers\System;
 
 use App\Http\Controllers\Controller;
-use App\Services\System\ConfigService;
+use App\Service\Config as ConfigService;
 use App\Http\Requests\ConfigRequest;
 use Illuminate\Http\JsonResponse;
 
 /**
- * 系统配置控制器 - PHP8+ 现代化版本
+ * 系统配置控制器 - PHP 8+ 简化版
+ * 像导入包一样使用 Config 模块
  */
 class Config extends Controller
 {
-    public function __construct(
-        protected ConfigService $configService,
-    ) {}
-
     /**
-     * 配置列表 - RESTful风格
-     * @param ConfigRequest $request
-     * @return JsonResponse
+     * 获取配置列表
      */
     public function index(ConfigRequest $request): JsonResponse
     {
         $data = $request->validated();
-        $result = $this->configService->getList($data);
-        return $this->success($result, '获取配置列表成功');
+        $result = app(ConfigService\GetList::class)->handle($data);
+        return $this->success($result, '获取列表成功');
     }
 
     /**
-     * 获取配置详情 - RESTful风格，路径参数
-     * @param ConfigRequest $request
-     * @param int $id
-     * @return JsonResponse
+     * 获取配置详情
      */
     public function show(ConfigRequest $request, int $id): JsonResponse
     {
-        $result = $this->configService->getInfo($id);
-        return $this->success($result, '获取配置详情成功');
+        $result = app(ConfigService\GetInfo::class)->handle($id);
+        return $this->success($result, '获取详情成功');
     }
 
     /**
-     * 创建配置 - RESTful风格
-     * @param ConfigRequest $request
-     * @return JsonResponse
-     */
-    public function create(ConfigRequest $request): JsonResponse
-    {
-        $data = $request->validated();
-        $result = $this->configService->create($data);
-        return $this->success($result, '创建配置成功');
-    }
-
-    /**
-     * 更新配置 - POST请求，ID在请求体中
-     * @param ConfigRequest $request
-     * @return JsonResponse
-     */
-    public function update(ConfigRequest $request): JsonResponse
-    {
-        $data = $request->validated();
-        $result = $this->configService->update($data);
-        return $this->success($result, '更新配置成功');
-    }
-
-    /**
-     * 删除配置 - POST请求，ID在请求体中
-     * @param ConfigRequest $request
-     * @return JsonResponse
-     */
-    public function delete(ConfigRequest $request): JsonResponse
-    {
-        $data = $request->validated();
-        $this->configService->delete($data['id']);
-        return $this->success(null, '删除配置成功');
-    }
-
-    /**
-     * 按分组获取配置 - GET请求
-     * @param ConfigRequest $request
-     * @return JsonResponse
+     * 按分组键获取配置
      */
     public function getByGroup(ConfigRequest $request): JsonResponse
     {
         $data = $request->validated();
-        $groupName = $data['group_name'] ?? 'System';
-        $result = $this->configService->getByGroup($groupName);
-        return $this->success($result, '获取分组配置成功');
+        $result = app(ConfigService\GetByGroupKey::class)->handle($data['group_key']);
+        return $this->success($result, '获取配置成功');
     }
 
     /**
-     * 刷新配置缓存 - POST请求
-     * @param ConfigRequest $request
-     * @return JsonResponse
+     * 创建配置
      */
-    public function refresh(ConfigRequest $request): JsonResponse
+    public function create(ConfigRequest $request): JsonResponse
     {
-        $result = $this->configService->refresh();
-        return $this->success($result, '刷新配置缓存成功');
+        $data = $request->validated();
+        $result = app(ConfigService\Create::class)->handle($data);
+        return $this->success($result, '创建成功');
+    }
+
+    /**
+     * 更新配置
+     */
+    public function update(ConfigRequest $request, int $id): JsonResponse
+    {
+        $data = $request->validated();
+        $result = app(ConfigService\Update::class)->handle($id, $data);
+        return $this->success($result, '更新成功');
+    }
+
+    /**
+     * 删除配置
+     */
+    public function destroy(ConfigRequest $request, int $id): JsonResponse
+    {
+        app(ConfigService\Delete::class)->handle($id);
+        return $this->success([], '删除成功');
     }
 }

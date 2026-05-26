@@ -3,13 +3,11 @@ declare(strict_types=1);
 
 namespace App\Http\Requests;
 
-use Illuminate\Foundation\Http\FormRequest;
-
 /**
  * 日志模块验证器
  * 统一处理所有日志相关接口的验证规则
  */
-class LogRequest extends FormRequest
+class LogRequest extends BaseRequest
 {
     /**
      * 确定用户是否有权限进行此请求
@@ -46,21 +44,22 @@ class LogRequest extends FormRequest
      */
     private function getLoginListRules(): array
     {
-        return [
-            'page' => 'nullable|integer|min:1',
-            'limit' => 'nullable|integer|min:1|max:100',
-            'user_id' => 'nullable|integer|min:1',
-            'username' => 'nullable|string|max:50',
-            'ip_address' => 'nullable|ip',
-            'status' => 'nullable|in:0,1',
-            'date_from' => 'nullable|date|before_or_equal:date_to',
-            'date_to' => 'nullable|date|after_or_equal:date_from',
-            'device_type' => 'nullable|string|in:web,mobile,app,api',
-            'location' => 'nullable|string|max:100',
-            // 排序条件（登录日志可排序字段）
-            'id' => 'nullable|in:asc,desc',
-            'login_time' => 'nullable|in:asc,desc',
-        ];
+        return array_merge(
+            $this->getPaginationRules(),
+            [
+                'user_id' => 'nullable|integer|min:1',
+                'username' => 'nullable|string|max:50',
+                'ip_address' => 'nullable|ip',
+                'status' => 'nullable|in:0,1',
+                'date_from' => 'nullable|date|before_or_equal:date_to',
+                'date_to' => 'nullable|date|after_or_equal:date_from',
+                'device_type' => 'nullable|string|in:web,mobile,app,api',
+                'location' => 'nullable|string|max:100',
+                // 排序条件（登录日志可排序字段）
+                'id' => 'nullable|in:asc,desc',
+                'login_time' => 'nullable|in:asc,desc',
+            ]
+        );
     }
 
     /**
@@ -68,19 +67,20 @@ class LogRequest extends FormRequest
      */
     private function getAttemptListRules(): array
     {
-        return [
-            'page' => 'nullable|integer|min:1',
-            'limit' => 'nullable|integer|min:1|max:100',
-            'username' => 'nullable|string|max:50',
-            'ip_address' => 'nullable|ip',
-            'date_from' => 'nullable|date|before_or_equal:date_to',
-            'date_to' => 'nullable|date|after_or_equal:date_from',
-            'device_type' => 'nullable|string|in:web,mobile,app,api',
-            'location' => 'nullable|string|max:100',
-            // 排序条件（登录尝试日志可排序字段）
-            'id' => 'nullable|in:asc,desc',
-            'login_time' => 'nullable|in:asc,desc',
-        ];
+        return array_merge(
+            $this->getPaginationRules(),
+            [
+                'username' => 'nullable|string|max:50',
+                'ip_address' => 'nullable|ip',
+                'date_from' => 'nullable|date|before_or_equal:date_to',
+                'date_to' => 'nullable|date|after_or_equal:date_from',
+                'device_type' => 'nullable|string|in:web,mobile,app,api',
+                'location' => 'nullable|string|max:100',
+                // 排序条件（登录尝试日志可排序字段）
+                'id' => 'nullable|in:asc,desc',
+                'login_time' => 'nullable|in:asc,desc',
+            ]
+        );
     }
 
     /**
@@ -88,26 +88,27 @@ class LogRequest extends FormRequest
      */
     private function getOperationListRules(): array
     {
-        return [
-            'page' => 'nullable|integer|min:1',
-            'limit' => 'nullable|integer|min:1|max:100',
-            'admin_id' => 'nullable|integer|min:1',
-            'menu_id' => 'nullable|integer|min:1',
-            'operation' => 'nullable|string|max:50',
-            'api_path' => 'nullable|string|max:200',
-            'http_method' => 'nullable|string|in:GET,POST,PUT,DELETE,PATCH',
-            'ip' => 'nullable|ip',
-            'result' => 'nullable|in:success,error',
-            'date_from' => 'nullable|date|before_or_equal:date_to',
-            'date_to' => 'nullable|date|after_or_equal:date_from',
-            // 排序条件（操作日志可排序字段）
-            'id' => 'nullable|in:asc,desc',
-            'admin_id' => 'nullable|in:asc,desc',
-            'operation' => 'nullable|in:asc,desc',
-            'result' => 'nullable|in:asc,desc',
-            'execution_time' => 'nullable|in:asc,desc',
-            'create_time' => 'nullable|in:asc,desc',
-        ];
+        return array_merge(
+            $this->getPaginationRules(),
+            [
+                'admin_id' => 'nullable|integer|min:1',
+                'menu_id' => 'nullable|integer|min:1',
+                'operation' => 'nullable|string|max:50',
+                'api_path' => 'nullable|string|max:200',
+                'http_method' => 'nullable|string|in:GET,POST,PUT,DELETE,PATCH',
+                'ip' => 'nullable|ip',
+                'result' => 'nullable|in:success,error',
+                'date_from' => 'nullable|date|before_or_equal:date_to',
+                'date_to' => 'nullable|date|after_or_equal:date_from',
+                // 排序条件（操作日志可排序字段）
+                'id' => 'nullable|in:asc,desc',
+                'admin_id' => 'nullable|in:asc,desc',
+                'operation' => 'nullable|in:asc,desc',
+                'result' => 'nullable|in:asc,desc',
+                'execution_time' => 'nullable|in:asc,desc',
+                'create_time' => 'nullable|in:asc,desc',
+            ]
+        );
     }
 
     /**
@@ -115,19 +116,20 @@ class LogRequest extends FormRequest
      */
     private function getSensitiveListRules(): array
     {
-        return [
-            'page' => 'nullable|integer|min:1',
-            'limit' => 'nullable|integer|min:1|max:100',
-            'admin_id' => 'nullable|integer|min:1',
-            'operation' => 'nullable|string|max:50',
-            'date_from' => 'nullable|date|before_or_equal:date_to',
-            'date_to' => 'nullable|date|after_or_equal:date_from',
-            // 排序条件（敏感操作日志可排序字段）
-            'id' => 'nullable|in:asc,desc',
-            'admin_id' => 'nullable|in:asc,desc',
-            'operation' => 'nullable|in:asc,desc',
-            'create_time' => 'nullable|in:asc,desc',
-        ];
+        return array_merge(
+            $this->getPaginationRules(),
+            [
+                'admin_id' => 'nullable|integer|min:1',
+                'operation' => 'nullable|string|max:50',
+                'date_from' => 'nullable|date|before_or_equal:date_to',
+                'date_to' => 'nullable|date|after_or_equal:date_from',
+                // 排序条件（敏感操作日志可排序字段）
+                'id' => 'nullable|in:asc,desc',
+                'admin_id' => 'nullable|in:asc,desc',
+                'operation' => 'nullable|in:asc,desc',
+                'create_time' => 'nullable|in:asc,desc',
+            ]
+        );
     }
 
     /**
@@ -135,17 +137,18 @@ class LogRequest extends FormRequest
      */
     private function getPasswordResetListRules(): array
     {
-        return [
-            'page' => 'nullable|integer|min:1',
-            'limit' => 'nullable|integer|min:1|max:100',
-            'admin_id' => 'nullable|integer|min:1',
-            'date_from' => 'nullable|date|before_or_equal:date_to',
-            'date_to' => 'nullable|date|after_or_equal:date_from',
-            // 排序条件（密码重置日志可排序字段）
-            'id' => 'nullable|in:asc,desc',
-            'admin_id' => 'nullable|in:asc,desc',
-            'create_time' => 'nullable|in:asc,desc',
-        ];
+        return array_merge(
+            $this->getPaginationRules(),
+            [
+                'admin_id' => 'nullable|integer|min:1',
+                'date_from' => 'nullable|date|before_or_equal:date_to',
+                'date_to' => 'nullable|date|after_or_equal:date_from',
+                // 排序条件（密码重置日志可排序字段）
+                'id' => 'nullable|in:asc,desc',
+                'admin_id' => 'nullable|in:asc,desc',
+                'create_time' => 'nullable|in:asc,desc',
+            ]
+        );
     }
 
     /**
@@ -153,17 +156,18 @@ class LogRequest extends FormRequest
      */
     private function getSecurityListRules(): array
     {
-        return [
-            'user_id' => 'required|integer|min:1',
-            'page' => 'nullable|integer|min:1',
-            'limit' => 'nullable|integer|min:1|max:100',
-            'date_from' => 'nullable|date|before_or_equal:date_to',
-            'date_to' => 'nullable|date|after_or_equal:date_from',
-            'log_type' => 'nullable|string|in:login,operation,all',
-            // 排序条件（统计数据，一般按时间排序）
-            'time' => 'nullable|in:asc,desc',
-            'type' => 'nullable|in:asc,desc',
-        ];
+        return array_merge(
+            $this->getPaginationRules(),
+            [
+                'user_id' => 'required|integer|min:1',
+                'date_from' => 'nullable|date|before_or_equal:date_to',
+                'date_to' => 'nullable|date|after_or_equal:date_from',
+                'log_type' => 'nullable|string|in:login,operation,all',
+                // 排序条件（统计数据，一般按时间排序）
+                'time' => 'nullable|in:asc,desc',
+                'type' => 'nullable|in:asc,desc',
+            ]
+        );
     }
 
     /**
@@ -197,11 +201,7 @@ class LogRequest extends FormRequest
      */
     private function getDefaultRules(): array
     {
-        return [
-            'page' => 'nullable|integer|min:1',
-            'limit' => 'nullable|integer|min:1|max:100',
-            // 清理操作不需要排序参数
-        ];
+        return $this->getPaginationRules();
     }
 
     /**
@@ -296,13 +296,13 @@ class LogRequest extends FormRequest
     /**
      * 准备验证数据 - 处理路由参数
      */
-    protected function prepareForValidation()
+    protected function prepareForValidationInternal(): void
     {
         // 将路由参数合并到验证数据中
         if ($this->route('id')) {
             $this->merge(['id' => $this->route('id')]);
         }
-        
+
         if ($this->route('user_id')) {
             $this->merge(['user_id' => $this->route('user_id')]);
         }

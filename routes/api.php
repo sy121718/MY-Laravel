@@ -49,5 +49,5 @@ require __DIR__.'/modules/ops.php';
 
 
 
-// WooCommerce模块
-require __DIR__.'/modules/woocommerce.php';
+// WooCommerce模块（已删除）
+// require __DIR__.'/modules/woocommerce.php';

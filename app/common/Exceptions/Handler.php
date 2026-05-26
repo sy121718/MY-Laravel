@@ -1,6 +1,6 @@
 <?php
 
-namespace common\Exceptions;
+namespace App\common\Exceptions;
 
 use Illuminate\Auth\AuthenticationException;
 use Illuminate\Database\Eloquent\ModelNotFoundException;

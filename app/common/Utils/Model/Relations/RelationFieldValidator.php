@@ -1,6 +1,6 @@
 <?php
 
-namespace common\Utils\Model\Relations;
+namespace App\common\Utils\Model\Relations;
 
 /**
  * 关联字段验证器（静态工具类）

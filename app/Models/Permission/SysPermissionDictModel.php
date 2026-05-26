@@ -1,19 +1,42 @@
 <?php
 declare (strict_types = 1);
 
-namespace App\Models\System;
+namespace App\Models\Permission;
 
 use App\Models\Admin\SysAdminModel;
 use App\Models\BaseModel;
+use App\Models\Menu\SysMenusModel;
+use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 
 /**
  * 权限字典模型
+ * 对应表：sys_permission_dict
+ *
+ * @property int $id ID
+ * @property string $perm_name 权限名称
+ * @property string $perm_code 权限编码
+ * @property int|null $parent_id 父权限ID
+ * @property string|null $api_path API路径
+ * @property string|null $http_method HTTP方法 GET/POST/PUT/PATCH/DELETE/HEAD/OPTIONS
+ * @property string|null $controller_method 控制器方法
+ * @property int $is_public 是否公开 0=需要认证,1=公开访问
+ * @property int $status 状态 0=禁用,1=启用
+ * @property int|null $route_priority 路由优先级
+ * @property int|null $rate_limit 速率限制（每分钟请求次数）
+ * @property int|null $current_requests 当前窗口请求数
+ * @property int|null $window_start_time 窗口开始时间（毫秒时间戳）
+ * @property string|null $remark 备注
+ * @property int|null $create_by 创建人ID
+ * @property int|null $create_time 创建时间（毫秒时间戳）
+ * @property int|null $update_by 更新人ID
+ * @property int|null $update_time 更新时间（毫秒时间戳）
  */
 class SysPermissionDictModel extends BaseModel
 {
+    use HasFactory;
     // Laravel 基本配置
     protected $table = 'sys_permission_dict';
     protected $primaryKey = 'id';
@@ -41,19 +64,50 @@ class SysPermissionDictModel extends BaseModel
     ];
 
     // 查询白名单字段
-    protected $whereableFields = [
+    protected array $whereableFields = [
         'perm_name', 'perm_code', 'parent_id', 'api_path', 'http_method',
         'controller_method', 'is_public', 'status',
     ];
 
     // 模糊查询白名单字段
-    protected $searchableFields = [
+    protected array $searchableFields = [
         'perm_name', 'perm_code', 'api_path', 'controller_method', 'remark'
     ];
 
     // 排序白名单字段
-    protected $orderableFields = [
+    protected array $orderableFields = [
         'id', 'route_priority','create_time', 'update_time'  ];
+
+    /**
+     * 字段映射表：字段值 => 文字描述
+     */
+    protected array $fieldMaps = [
+        'http_method' => [
+            'GET' => '查询',
+            'POST' => '新增',
+            'PUT' => '修改',
+            'PATCH' => '部分修改',
+            'DELETE' => '删除',
+            'HEAD' => '头信息',
+            'OPTIONS' => '选项',
+        ],
+        'is_public' => [
+            '0' => '需要认证',
+            '1' => '公开访问',
+        ],
+        'status' => [
+            '0' => '禁用',
+            '1' => '启用',
+        ],
+    ];
+
+    /**
+     * 获取字段映射表
+     */
+    public function getFieldMaps(): array
+    {
+        return $this->fieldMaps;
+    }
 
 
     // ==================== 关联关系定义 ====================

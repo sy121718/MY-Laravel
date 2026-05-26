@@ -78,11 +78,50 @@ function success($messageOrData = '操作成功', $data = null, int $code = 200)
  * @throws \InvalidArgumentException 用户未登录或字段不存在时抛出异常
 
  */
+/**
+ * 获取当前时间（UTC）
+ * @return string 当前时间的 datetime 格式，与数据库保持一致
+ */
+function millisecond(): string
+{
+    return \Carbon\Carbon::now('UTC')->format('Y-m-d H:i:s.v');
+}
+
+/**
+ * 获取当前JWT认证用户信息（按需获取字段）
+ * @param string|null $field 指定字段名，不传则返回全部信息
+ * @return mixed 返回用户信息数组或指定字段值
+ * @throws \InvalidArgumentException 用户未登录或字段不存在时抛出异常
+ */
 function currentUser(?string $field = null)
 {
+    // 优先尝试获取JWT认证用户（包括测试环境）
+    $user = auth('admin')->user();
+
+    // CLI 环境且没有认证用户时，返回默认测试用户
+    if (app()->runningInConsole() && !$user) {
+        $userInfo = [
+            'id' => 1,
+            'username' => 'cli_test_user',
+            'nickname' => 'CLI测试用户',
+            'email' => 'test@example.com',
+            'is_admin' => true,
+            'status' => 1,
+        ];
+
+        if ($field !== null) {
+            if (!array_key_exists($field, $userInfo)) {
+                paramError("用户字段 '{$field}' 不存在", 400);
+            }
+            return $userInfo[$field];
+        }
+
+        return $userInfo;
+    }
+
     // 获取JWT认证用户，未登录时抛出401异常
-    $user = auth('admin')->user() ?: paramError('用户未登录或会话已过期', 401);
-    
+    $user = $user ?: paramError('用户未登录或会话已过期', 401);
+
     // 构建标准化用户信息数组
     $userInfo = [
         'id' => $user->id,                                    // 用户ID
@@ -92,6 +131,7 @@ function currentUser(?string $field = null)
         'is_admin' => (bool) $user->is_admin,                // 是否超管（强制转布尔）
         'status' => $user->status,                           // 用户状态
     ];
+
     // 如果指定了字段，返回该字段值
     if ($field !== null) {
         // 验证字段是否存在
@@ -100,7 +140,7 @@ function currentUser(?string $field = null)
         }
         return $userInfo[$field];
     }
+
     // 返回全部用户信息
     return $userInfo;
 }
-

@@ -1,16 +1,24 @@
 <?php
 
-namespace App\Models\System;
+namespace App\Models\Admin;
 
-use App\Models\Admin\SysAdminModel;
 use App\Models\BaseModel;
+use App\Models\Role\SysRoleModel;
+use Illuminate\Database\Eloquent\Factories\HasFactory;
 
 /**
  * 系统管理员角色关联模型
  * 对应表：sys_admin_role
+ *
+ * @property int $id ID
+ * @property int $admin_id 管理员ID
+ * @property int $role_id 角色ID
+ * @property int|null $create_by 创建人ID
+ * @property int|null $create_time 创建时间（毫秒时间戳）
  */
 class SysAdminRoleModel extends BaseModel
 {
+    use HasFactory;
     // Laravel 基本配置
     protected $table = 'sys_admin_role';
     protected $primaryKey = 'id';
@@ -19,17 +27,6 @@ class SysAdminRoleModel extends BaseModel
     protected $fillable = [
         'admin_id', 'role_id'
     ];
-
-    // 查询筛选白名单
-    protected $whereableFields = [
-        'admin_id', 'role_id', 'create_time', 'create_by'
-    ];
-
-    // 排序白名单
-    protected $orderableFields = [
-        'id', 'admin_id', 'role_id', 'create_time'
-    ];
-
 
     // ==================== 关联关系定义 ====================
 

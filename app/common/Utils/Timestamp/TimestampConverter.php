@@ -1,6 +1,6 @@
 <?php
 
-namespace common\Utils\Timestamp;
+namespace App\common\Utils\Timestamp;
 
 use Carbon\Carbon;
 

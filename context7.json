@@ -1,0 +1,54 @@
+{
+  "description": "项目常用文档库 ID 配置，用于 Context7 MCP 快速查询",
+  "project": {
+    "name": "example-app",
+    "php_version": "^8.2",
+    "laravel_version": "^12.0"
+  },
+  "libraries": {
+    "laravel": {
+      "id": "/websites/laravel_com-docs-12.x",
+      "name": "Laravel 12.x 官方文档",
+      "version": "12.x",
+      "code_snippets": 7357,
+      "benchmark_score": 87,
+      "source_reputation": "High",
+      "description": "Laravel 框架官方文档，包含所有核心功能和 API",
+      "common_topics": [
+        "eloquent model",
+        "routing",
+        "middleware",
+        "validation",
+        "authentication",
+        "authorization",
+        "database query",
+        "relationships",
+        "collections",
+        "requests",
+        "responses"
+      ]
+    },
+    "php": {
+      "id": "/php/php-src",
+      "name": "PHP 官方文档",
+      "version": "8.2+",
+      "description": "PHP 核心语言文档"
+    },
+    "jwt-auth": {
+      "id": "/tymondesigns/jwt-auth",
+      "name": "JWT Auth",
+      "version": "^2.2",
+      "description": "Laravel JWT 认证库"
+    }
+  },
+  "usage": {
+    "step1": "resolve-library-id('库名称')",
+    "step2": "get-library-docs('库ID', '查询主题')",
+    "direct": "如已知 ID，直接使用 get-library-docs"
+  },
+  "notes": [
+    "当写法与现有代码不同时，必须先查 Context7 官方文档",
+    "禁止凭印象写可能过时的代码",
+    "优先使用 benchmark_score 和 source_reputation 高的文档库"
+  ]
+}

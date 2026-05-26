@@ -142,6 +142,16 @@ return [
             'locking' => false,  // 禁用文件锁定
         ],
 
+        // 单元测试专用日志 - 独立存储，不污染生产日志
+        'testing' => [
+            'driver' => 'daily',
+            'path' => storage_path('logs/test-results/testing.log'),
+            'level' => 'debug',
+            'days' => 7, // 只保留7天测试日志
+            'replace_placeholders' => true,
+            'permission' => 0664,
+        ],
+
     ],
 
 ];

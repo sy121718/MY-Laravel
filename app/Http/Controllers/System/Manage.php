@@ -3,35 +3,30 @@ declare(strict_types=1);
 
 namespace App\Http\Controllers\System;
 
+use App\common\Utils\Tools\FileUpload;
 use App\Http\Controllers\Controller;
-use App\Services\System\AdminService;
-use App\Services\Auth\JwtAuthService;
 use App\Http\Requests\AdminRequest;
-use App\Models\System\SysAdminModel;
-use App\Utils\Tools\FileUpload;
+use App\Models\Admin\SysAdminModel;
+use App\Service\Admin\Auth as AuthAction;
+use App\Service\Admin\Manage as ManageAction;
+use App\Service\Admin\Permission as PermissionAction;
+use App\Service\Admin\Profile as ProfileAction;
 use Illuminate\Http\JsonResponse;
+use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Hash;
 use Mews\Captcha\Facades\Captcha;
-use Illuminate\Http\Request;
 
 /**
  * 管理员控制器 - PHP8+ 现代化版本
  */
 class Manage extends Controller
 {
-    public function __construct(
-        protected AdminService $adminService,
-        protected JwtAuthService $jwtAuthService,
-    ) {}
-
     /**
      * 生成验证码
      */
     public function captcha(): JsonResponse
     {
         $result = Captcha::create('math', true);
-
-
         return $this->success($result, '验证码生成成功');
     }
 
@@ -40,28 +35,14 @@ class Manage extends Controller
      */
     public function login(AdminRequest $request): JsonResponse
     {
-
-
         $data = $request->validated();
 
-
-
-        // 尝试验证验证码并记录结果
-        // 由于跨域问题，手动验证传递的key
-        try {
-            $captchaResult = $this->verifyCaptchaWithKey($data['captcha'], $data['key'] ?? '');
-        } catch (\Exception $e) {
-            $captchaResult = false;
-        }
-
-
-
-        if (!$captchaResult) {
-
+        // 验证验证码
+        if (!$this->verifyCaptchaWithKey($data['captcha'], $data['key'] ?? '')) {
             paramError('验证码错误');
         }
 
-        $result = $this->adminService->login($data);
+        $result = app(AuthAction\Login::class)->handle($data);
         return $this->success($result, '登录成功');
     }
 
@@ -75,35 +56,29 @@ class Manage extends Controller
         }
 
         try {
-            // 解密key获取原始验证码数据
             $decrypted = decrypt($key);
 
-            // 如果解密结果是哈希值（以$2y$开头），使用密码验证
             if (str_starts_with($decrypted, '$2y$')) {
                 return Hash::check($input, $decrypted);
             }
 
-            // 验证算术题答案（数字比较）
             if (is_numeric($decrypted) && is_numeric($input)) {
                 return (int)$input === (int)$decrypted;
             }
 
-            // 字符串比较（不区分大小写）
             return strtolower($input) === strtolower($decrypted);
 
         } catch (\Exception $e) {
-
             return false;
         }
     }
 
     /**
      * 退出登录
-     * 操作：1. JWT Token加入黑名单  2. 会话记录软删除（status=0）
      */
-    public function logout(AdminRequest $request): JsonResponse
+    public function logout(): JsonResponse
     {
-        $this->adminService->logout();
+        app(AuthAction\Logout::class)->handle();
         return $this->success([], '退出登录成功');
     }
 
@@ -113,35 +88,35 @@ class Manage extends Controller
     public function create(AdminRequest $request): JsonResponse
     {
         $data = $request->validated();
-        $result = $this->adminService->create($data);
+        $result = app(ManageAction\Create::class)->handle($data);
         return $this->success($result, '创建管理员成功');
     }
 
     /**
      * 获取管理员详情 - RESTful风格
      */
-    public function show(AdminRequest $request, int $id): JsonResponse
+    public function show(int $id): JsonResponse
     {
-        $result = $this->adminService->getAdminFullInfo($id);
+        $result = app(ManageAction\GetAdminFullInfo::class)->handle($id);
         return $this->success($result, '获取管理员详情成功');
     }
 
     /**
-     * 更新管理员（POST请求，ID在请求体中）
+     * 更新管理员
      */
     public function update(AdminRequest $request): JsonResponse
     {
         $data = $request->validated();
-        $result = $this->adminService->update($data);
+        $result = app(ManageAction\Update::class)->handle($data);
         return $this->success($result, '更新管理员成功');
     }
 
     /**
      * 获取个人信息
      */
-    public function getProfile(AdminRequest $request): JsonResponse
+    public function getProfile(): JsonResponse
     {
-        $result = $this->adminService->getProfile();
+        $result = app(ProfileAction\GetProfile::class)->handle();
         return $this->success($result, '获取个人信息成功');
     }
 
@@ -151,7 +126,7 @@ class Manage extends Controller
     public function updateProfile(AdminRequest $request): JsonResponse
     {
         $data = $request->validated();
-        $result = $this->adminService->updateProfile($data);
+        $result = app(ProfileAction\UpdateProfile::class)->handle($data);
         return $this->success($result, '修改个人信息成功');
     }
 
@@ -160,9 +135,8 @@ class Manage extends Controller
      */
     public function uploadAvatar(Request $request): JsonResponse
     {
-        // 验证上传文件
         $request->validate([
-            'avatar' => 'required|file|image|max:5120', // 最大5MB
+            'avatar' => 'required|file|image|max:5120',
         ], [
             'avatar.required' => '请选择要上传的头像',
             'avatar.file' => '上传的必须是文件',
@@ -170,20 +144,17 @@ class Manage extends Controller
             'avatar.max' => '头像大小不能超过5MB',
         ]);
 
-        // 获取上传的文件
         $file = $request->file('avatar');
-        // 上传头像（失败会自动抛出异常）
         $result = FileUpload::uploadImage($file, 'avatar');
-        // 获取当前登录管理员ID
+
         $adminId = currentUser('id');
-        // 删除旧头像（如果存在）
         $admin = SysAdminModel::find($adminId);
+
         if (!empty($admin['avatar'])) {
-            // 从URL中提取路径
             $oldPath = str_replace('/storage/', '', parse_url($admin['avatar'], PHP_URL_PATH));
             FileUpload::deleteFile($oldPath, 'public_direct');
         }
-        // 直接更新管理员头像字段
+
         SysAdminModel::where('id', $adminId)->update([
             'avatar' => $result['url'],
         ]);
@@ -197,8 +168,8 @@ class Manage extends Controller
     public function changePassword(AdminRequest $request): JsonResponse
     {
         $data = $request->validated();
-        $result = $this->adminService->changePassword($data);
-        return $this->success($result, '修改密码成功');
+        app(ProfileAction\ChangePassword::class)->handle($data);
+        return $this->success([], '修改密码成功');
     }
 
     /**
@@ -207,8 +178,8 @@ class Manage extends Controller
     public function resetPassword(AdminRequest $request): JsonResponse
     {
         $data = $request->validated();
-        $result = $this->adminService->resetPassword($data);
-        return $this->success($result, '重置密码成功');
+        app(AuthAction\ResetPassword::class)->handle($data);
+        return $this->success([], '重置密码成功');
     }
 
     /**
@@ -217,17 +188,26 @@ class Manage extends Controller
     public function getList(AdminRequest $request): JsonResponse
     {
         $data = $request->validated();
-        $result = $this->adminService->getList($data);
+        $result = app(ManageAction\GetList::class)->handle($data);
+        return $this->success($result, '获取管理员列表成功');
+    }
+
+    /**
+     * 管理员列表（RESTful 风格）
+     */
+    public function index(AdminRequest $request): JsonResponse
+    {
+        $data = $request->validated();
+        $result = app(ManageAction\GetList::class)->handle($data);
         return $this->success($result, '获取管理员列表成功');
     }
 
     /**
      * 查看全部管理员
      */
-    public function getAllAdmins(AdminRequest $request): JsonResponse
+    public function getAllAdmins(): JsonResponse
     {
-        $data = $request->validated();
-        $result = $this->adminService->getAllAdmins();
+        $result = app(ManageAction\GetAllAdmins::class)->handle();
         return $this->success($result, '获取全部管理员成功');
     }
 
@@ -237,86 +217,8 @@ class Manage extends Controller
     public function assignAdminRoles(AdminRequest $request): JsonResponse
     {
         $data = $request->validated();
-        $result = $this->adminService->assignAdminRoles($data);
+        $result = app(PermissionAction\AssignRoles::class)->handle($data);
         return $this->success($result, '分配角色成功');
-    }
-
-    /**
-     * 封禁管理员
-     */
-    public function banAdmin(AdminRequest $request): JsonResponse
-    {
-        $data = $request->validated();
-        $result = $this->adminService->banAdmin($data);
-        return $this->success($result, '封禁管理员成功');
-    }
-
-    /**
-     * 解封管理员
-     */
-    public function unbanAdmin(AdminRequest $request): JsonResponse
-    {
-        $data = $request->validated();
-        $result = $this->adminService->unbanAdmin($data);
-        return $this->success($result, '解封管理员成功');
-    }
-
-    /**
-     * 强制下线管理员
-     */
-    public function forceLogout(AdminRequest $request): JsonResponse
-    {
-        $data = $request->validated();
-        $result = $this->adminService->forceLogout($data);
-        return $this->success($result, '强制下线成功');
-    }
-
-    /**
-     * 重置登录失败次数
-     */
-    public function resetFailureCount(AdminRequest $request): JsonResponse
-    {
-        $data = $request->validated();
-        $result = $this->adminService->resetFailureCount($data);
-        return $this->success($result, '重置失败次数成功');
-    }
-
-
-    public function ManageMenu(): JsonResponse
-    {
-        $result = $this->adminService->menu();
-        return $this->success($result, '获取菜单配置成功');
-
-    }
-
-    /**
-     * 分配部门
-     */
-    public function assignDepartment(AdminRequest $request): JsonResponse
-    {
-        $data = $request->validated();
-        $result = $this->adminService->assignDepartment($data);
-        return $this->success($result, '分配部门成功');
-    }
-
-    /**
-     * 分配岗位
-     */
-    public function assignPositions(AdminRequest $request): JsonResponse
-    {
-        $data = $request->validated();
-        $result = $this->adminService->assignPositions($data);
-        return $this->success($result, '分配岗位成功');
-    }
-
-    /**
-     * 移除岗位
-     */
-    public function removePosition(AdminRequest $request): JsonResponse
-    {
-        $data = $request->validated();
-        $result = $this->adminService->removePosition($data);
-        return $this->success($result, '移除岗位成功');
     }
 
     /**
@@ -325,28 +227,38 @@ class Manage extends Controller
     public function removeRole(AdminRequest $request): JsonResponse
     {
         $data = $request->validated();
-        $result = $this->adminService->removeRole($data);
+        $result = app(PermissionAction\RevokeRole::class)->handle($data);
         return $this->success($result, '移除角色成功');
     }
 
     /**
-     * 移除部门关联
+     * 封禁管理员
      */
-    public function removeDepartment(AdminRequest $request): JsonResponse
+    public function banAdmin(AdminRequest $request): JsonResponse
     {
         $data = $request->validated();
-        $result = $this->adminService->removeDepartment($data);
-        return $this->success($result, '移除部门关联成功');
+        app(ManageAction\BanAdmin::class)->handle($data);
+        return $this->success([], '封禁管理员成功');
     }
 
     /**
-     * 获取管理员完整信息
+     * 解封管理员
      */
-    public function getAdminFullInfo(AdminRequest $request): JsonResponse
+    public function unbanAdmin(AdminRequest $request): JsonResponse
     {
         $data = $request->validated();
-        $result = $this->adminService->getAdminFullInfo($data['admin_id']);
-        return $this->success($result, '获取管理员完整信息成功');
+        app(ManageAction\UnbanAdmin::class)->handle($data);
+        return $this->success([], '解封管理员成功');
+    }
+
+    /**
+     * 强制下线管理员
+     */
+    public function forceLogout(AdminRequest $request): JsonResponse
+    {
+        $data = $request->validated();
+        app(ManageAction\ForceLogout::class)->handle($data);
+        return $this->success([], '强制下线成功');
     }
 
     /**
@@ -355,18 +267,55 @@ class Manage extends Controller
     public function kickUser(AdminRequest $request): JsonResponse
     {
         $data = $request->validated();
-        $result = $this->adminService->kickUser($data['user_id']);
-        return $this->success($result, '踢用户下线成功');
+        app(ManageAction\KickUser::class)->handle($data['user_id']);
+        return $this->success([], '踢用户下线成功');
     }
 
     /**
-     * 管理员列表
+     * 重置登录失败次数
      */
-    public function index(AdminRequest $request): JsonResponse
+    public function resetFailureCount(AdminRequest $request): JsonResponse
     {
         $data = $request->validated();
-        $result = $this->adminService->getList($data);
-        return $this->success($result, '获取管理员列表成功');
+        app(ManageAction\ResetFailureCount::class)->handle($data);
+        return $this->success([], '重置失败次数成功');
+    }
+
+    /**
+     * 获取菜单配置
+     */
+    public function ManageMenu(): JsonResponse
+    {
+        $result = app(ManageAction\GetMenu::class)->handle();
+        return $this->success($result, '获取菜单配置成功');
+    }
+
+    /**
+     * 获取管理员权限
+     */
+    public function getPermissions(int $staff_id): JsonResponse
+    {
+        $result = app(PermissionAction\GetPermissions::class)->handle($staff_id);
+        return $this->success($result, '获取管理员权限成功');
+    }
+
+    /**
+     * 获取管理员角色
+     */
+    public function getRoles(int $id): JsonResponse
+    {
+        $result = app(PermissionAction\GetRoles::class)->handle($id);
+        return $this->success($result, '获取管理员角色成功');
+    }
+
+    /**
+     * 获取管理员完整信息
+     */
+    public function getAdminFullInfo(AdminRequest $request): JsonResponse
+    {
+        $data = $request->validated();
+        $result = app(ManageAction\GetAdminFullInfo::class)->handle($data['admin_id']);
+        return $this->success($result, '获取管理员完整信息成功');
     }
 
     /**
@@ -375,38 +324,7 @@ class Manage extends Controller
     public function delete(AdminRequest $request): JsonResponse
     {
         $data = $request->validated();
-        $result = $this->adminService->delete($data);
+        $result = app(ManageAction\Delete::class)->handle($data);
         return $this->success($result, '删除管理员成功');
     }
-
-
-
-    public function emailConfig(AdminRequest $request): JsonResponse
-    {
-        $data = $request->validated();
-        $result = $this->adminService->emailConfig($data);
-        return $this->success($result, '邮箱配置成功');
-    }
-
-    /**
-     * 编辑邮箱配置
-     */
-    public function emailEdit(AdminRequest $request): JsonResponse
-    {
-        $data = $request->validated();
-        $result = $this->adminService->emailEdit($data);
-        return $this->success($result, '编辑邮箱配置成功');
-    }
-
-    /**
-     * 删除邮箱配置
-     */
-    public function emailDelete(AdminRequest $request): JsonResponse
-    {
-        $data = $request->validated();
-        $result = $this->adminService->emailDelete($data);
-        return $this->success($result, '删除邮箱配置成功');
-    }
-
-
 }

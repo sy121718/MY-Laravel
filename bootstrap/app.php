@@ -1,6 +1,6 @@
 <?php
 
-use App\Exceptions\Handler;
+use App\common\Exceptions\Handler;
 use App\Http\Middleware\JwtAuthMiddleware;
 use App\Http\Middleware\PermissionMiddleware;
 use Illuminate\Contracts\Debug\ExceptionHandler;

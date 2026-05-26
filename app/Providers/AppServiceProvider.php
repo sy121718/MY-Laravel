@@ -2,6 +2,8 @@
 
 namespace App\Providers;
 
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\ServiceProvider;
 
 class AppServiceProvider extends ServiceProvider
@@ -22,8 +24,8 @@ class AppServiceProvider extends ServiceProvider
     {
         // 开启 SQL 查询日志（仅开发环境）
         if (config('app.debug')) {
-            \DB::listen(function ($query) {
-                \Log::channel('daily')->info('SQL Query', [
+            DB::listen(function ($query) {
+                Log::channel('daily')->info('SQL Query', [
                     'sql' => $query->sql,
                     'bindings' => $query->bindings,
                     'time' => $query->time . 'ms'

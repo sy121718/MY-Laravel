@@ -2,13 +2,15 @@
 
 use Illuminate\Support\Facades\Route;
 use App\Http\Controllers\System\Config;
-use App\Http\Controllers\System\Department;
+use App\Http\Controllers\System\CronJob;
+use App\Http\Controllers\System\Dict;
 use App\Http\Controllers\System\Manage;
-use App\Http\Controllers\System\Position;
+use App\Http\Controllers\System\Notice;
 use App\Http\Controllers\System\Role;
 use App\Http\Controllers\System\Menu;
 use App\Http\Controllers\System\Permission;
 use App\Http\Controllers\System\Session;
+use App\Http\Controllers\System\IpBlacklist;
 
 // 测试路由
 Route::get('/test', function() {
@@ -24,7 +26,9 @@ Route::prefix('System')->group(function () {
 });
 
 // 系统管理模块路由组（需要认证 + 权限验证）
-Route::prefix('System')->middleware(['jwt', 'permission'])->group(function () {
+Route::prefix('System')
+    ->middleware(['jwt.auth', 'permission'])
+    ->group(function () {
 
     // 系统配置路由组
     Route::prefix('config')->group(function () {
@@ -35,18 +39,6 @@ Route::prefix('System')->middleware(['jwt', 'permission'])->group(function () {
         Route::post('/delete', [Config::class, 'delete']);
         Route::get('/group/{groupName}', [Config::class, 'getByGroup']);
         Route::post('/refresh', [Config::class, 'refresh']);
-    });
-
-    // 部门管理路由组
-    Route::prefix('department')->group(function () {
-        Route::get('/', [Department::class, 'index']);
-        Route::get('/tree', [Department::class, 'getTreeList']);
-        Route::get('/{id}', [Department::class, 'show']);
-        Route::post('/create', [Department::class, 'create']);
-        Route::post('/update', [Department::class, 'update']);
-        Route::post('/delete', [Department::class, 'delete']);
-        Route::post('/batchDelete', [Department::class, 'batchDelete']);
-        Route::get('/options', [Department::class, 'getOptions']);
     });
 
     // 管理员管理路由组
@@ -76,16 +68,8 @@ Route::prefix('System')->middleware(['jwt', 'permission'])->group(function () {
         // 角色和权限管理
         Route::post('/assignRoles', [Manage::class, 'assignAdminRoles']);  // 分配角色
         Route::post('/removeRole', [Manage::class, 'removeRole']);         // 移除角色
-        Route::post('/grantPermission', [Manage::class, 'grantPermission']); // 赋予权限
-        Route::post('/revokePermission', [Manage::class, 'revokePermission']); // 回收权限
         Route::get('/permissions/{staff_id}', [Manage::class, 'getPermissions']); // 获取管理员权限
-        
-        // 部门和岗位管理
-        Route::post('/assignDepartment', [Manage::class, 'assignDepartment']); // 分配部门
-        Route::post('/removeDepartment', [Manage::class, 'removeDepartment']); // 移除部门关联
-        Route::post('/assignPositions', [Manage::class, 'assignPositions']); // 分配岗位
-        Route::post('/removePosition', [Manage::class, 'removePosition']);   // 移除岗位
-        
+
         // 管理员完整信息
         Route::post('/fullInfo', [Manage::class, 'getAdminFullInfo']);     // 获取管理员完整信息
         
@@ -95,21 +79,6 @@ Route::prefix('System')->middleware(['jwt', 'permission'])->group(function () {
         Route::post('/emailDelete', [Manage::class, 'emailDelete']);       // 删除邮箱配置
         Route::get('/{id}', [Manage::class, 'show'])->where('id', '[0-9]+');  // 管理员详情（通配路由放最后，限制id为数字）
 
-    });
-
-    // 岗位管理路由组
-    Route::prefix('position')->group(function () {
-        Route::get('/', [Position::class, 'index']);
-        Route::get('/list', [Position::class, 'getList']);
-        Route::get('/{id}', [Position::class, 'show']);
-        Route::post('/info', [Position::class, 'getInfo']);
-        Route::post('/create', [Position::class, 'create']);
-        Route::post('/update', [Position::class, 'update']);
-        Route::post('/batchDelete', [Position::class, 'batchDelete']);
-        Route::get('/options', [Position::class, 'getOptions']);
-        Route::post('/byDept', [Position::class, 'getPositionsByDept']);
-        Route::post('/assignToAdmin', [Position::class, 'assignPositionsToAdmin']);
-        Route::post('/removeFromAdmin', [Position::class, 'removePositionFromAdmin']);
     });
 
     // 角色管理路由组
@@ -154,6 +123,28 @@ Route::prefix('System')->middleware(['jwt', 'permission'])->group(function () {
         Route::get('/{id}', [Permission::class, 'show']);
     });
 
+    // 字典管理路由组
+    Route::prefix('dict')->group(function () {
+        // 具体路由放在前面，避免被 /{id} 通配路由匹配
+        Route::get('/', [Dict::class, 'getTreeList']);
+        Route::get('/tree', [Dict::class, 'getTreeList']);
+        Route::get('/items/{dict_id}', [Dict::class, 'getItems'])->where('dict_id', '[0-9]+');
+        Route::post('/create', [Dict::class, 'create']);
+        Route::post('/update', [Dict::class, 'update']);
+        Route::post('/delete', [Dict::class, 'delete']);
+        // 通配路由放在最后
+        Route::get('/{id}', [Dict::class, 'show']);
+    });
+
+    // 附件管理路由组（包含文件分类）
+    Route::prefix('attachment')->group(function () {
+        Route::get('/', [Attachment::class, 'index']);
+        Route::post('/upload', [Attachment::class, 'upload']);
+        Route::post('/update', [Attachment::class, 'update']);
+        Route::post('/delete', [Attachment::class, 'delete']);
+        Route::get('/{id}', [Attachment::class, 'show']);
+    });
+
     // 会话管理路由组
     Route::prefix('session')->group(function () {
         Route::get('/', [Session::class, 'index']);
@@ -168,6 +159,43 @@ Route::prefix('System')->middleware(['jwt', 'permission'])->group(function () {
         Route::get('/current', [Session::class, 'getCurrentSession']);
         Route::get('/mySessions', [Session::class, 'getMySessions']);
         Route::post('/refresh', [Session::class, 'refresh']);
+    });
+
+    // 定时任务路由组
+    Route::prefix('cronJob')->group(function () {
+        Route::get('/', [CronJob::class, 'index']);
+        Route::post('/create', [CronJob::class, 'create']);
+        Route::post('/update', [CronJob::class, 'update']);
+        Route::post('/delete', [CronJob::class, 'delete']);
+        Route::post('/run', [CronJob::class, 'run']);           // 立即执行任务
+        Route::post('/batchUpdate', [CronJob::class, 'batchUpdate']); // 批量更新
+        Route::get('/{id}', [CronJob::class, 'show']);
+    });
+
+    // 通知管理路由组
+    Route::prefix('notice')->group(function () {
+        Route::get('/', [Notice::class, 'getList']);                // 获取通知列表
+        Route::get('/getInfo', [Notice::class, 'getInfo']);          // 获取通知详情
+        Route::get('/getUnreadCount', [Notice::class, 'getUnreadCount']); // 获取未读数量
+        Route::get('/getStatistics', [Notice::class, 'getStatistics']); // 获取通知统计
+        Route::post('/create', [Notice::class, 'create']);           // 创建通知
+        Route::post('/update', [Notice::class, 'update']);           // 更新通知
+        Route::post('/publish', [Notice::class, 'publish']);         // 发布通知
+        Route::post('/withdraw', [Notice::class, 'withdraw']);       // 撤回通知
+        Route::post('/delete', [Notice::class, 'delete']);           // 删除通知
+        Route::post('/batchDelete', [Notice::class, 'batchDelete']);  // 批量删除
+        Route::post('/markRead', [Notice::class, 'markRead']);       // 标记已读
+        Route::post('/deleteRead', [Notice::class, 'deleteRead']);   // 删除已读记录
+        Route::post('/setTargets', [Notice::class, 'setTargets']);   // 设置通知目标
+    });
+
+    // IP 拉黑管理路由组
+    Route::prefix('ipBlacklist')->group(function () {
+        Route::get('/', [IpBlacklist::class, 'index']);          // 获取拉黑列表
+        Route::post('/ban', [IpBlacklist::class, 'ban']);       // 拉黑 IP
+        Route::post('/unban', [IpBlacklist::class, 'unban']);   // 解除拉黑
+        Route::post('/batchUnban', [IpBlacklist::class, 'batchUnban']); // 批量解除拉黑
+        Route::post('/check', [IpBlacklist::class, 'check']);   // 检查 IP 是否被拉黑
     });
 
 });

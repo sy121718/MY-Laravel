@@ -74,7 +74,7 @@ return [
         ],
         'admins' => [
             'driver' => 'eloquent',
-            'model' => App\Models\System\SysAdminModel::class,
+            'model' => \App\Models\Admin\SysAdminModel::class,
         ],
 
         // 'users' => [

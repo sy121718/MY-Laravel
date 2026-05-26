@@ -1,6 +1,6 @@
 <?php
 
-namespace common\Jobs\Woocommerce;
+namespace App\common\Jobs\Woocommerce;
 
 use App\Models\Woocommerce\Site\SiteModel;
 use App\Models\Woocommerce\Site\SyncLogModel;

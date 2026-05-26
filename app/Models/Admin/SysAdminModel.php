@@ -3,29 +3,51 @@
 namespace App\Models\Admin;
 
 use App\Models\BaseModel;
-use App\Models\System\SysAdminSessionsModel;
-use App\Models\System\SysAdminSocialModel;
-use App\Models\System\SysPositionModel;
-use App\Models\System\SysRoleModel;
+use App\Models\Role\SysRoleModel;
 use Illuminate\Auth\Authenticatable as AuthenticatableTrait;
 use Illuminate\Contracts\Auth\Authenticatable as AuthenticatableContract;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
+use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Tymon\JWTAuth\Contracts\JWTSubject;
 
 /**
  * 系统管理员模型
  * 对应表：sys_admin
+ *
+ * @property int $id ID
+ * @property string $username 用户名
+ * @property string $password 密码（加密后）
+ * @property string $salt 密码盐值
+ * @property string|null $name 真实姓名
+ * @property string|null $nickname 昵称
+ * @property string|null $avatar 头像URL
+ * @property string|null $email 邮箱
+ * @property string|null $phone 手机号
+ * @property int $status 状态 0=禁用,1=正常,2=封禁,3=已删除
+ * @property int $is_admin 是否超级管理员 0=否,1=是
+ * @property int $login_failure_count 登录失败次数
+ * @property int|null $locked_until 锁定到期时间（毫秒时间戳）
+ * @property int|null $last_failure_time 最后失败时间（毫秒时间戳）
+ * @property string|null $register_ip 注册IP地址
+ * @property string|null $register_location 注册地点
+ * @property string|null $last_login_ip 最后登录IP
+ * @property string|null $last_login_location 最后登录地点
+ * @property string|null $last_login_isp 最后登录ISP运营商
+ * @property int|null $last_login_time 最后登录时间（毫秒时间戳）
+ * @property int|null $create_by 创建人ID
+ * @property int|null $create_time 创建时间（毫秒时间戳）
+ * @property int|null $update_by 更新人ID
+ * @property int|null $update_time 更新时间（毫秒时间戳）
+ * @property int|null $deleted_at 删除时间（毫秒时间戳）
+ * @property bool $is_online 是否在线（虚拟属性）
+ * @property array $online_devices 在线设备列表（虚拟属性）
  */
 class SysAdminModel extends BaseModel implements JWTSubject, AuthenticatableContract
 {
-    use AuthenticatableTrait;
+    use HasFactory, AuthenticatableTrait;
 
     // Laravel 基本配置
-    public mixed $dept_id;
-    public mixed $id;
-    public mixed $email;
-    public mixed $mobile;
     protected $table = 'sys_admin';
     protected $primaryKey = 'id';
 
@@ -34,35 +56,41 @@ class SysAdminModel extends BaseModel implements JWTSubject, AuthenticatableCont
 
     // 批量赋值白名单
     protected $fillable = [
-        'username', 'password', 'nickname', 'avatar', 'email', 'phone',
-        'status', 'is_admin', 'login_failure_count', 'register_ip',
-        'register_location', 'last_login_ip', 'last_login_location',
-        'last_login_isp', 'last_login_time',
-        'create_by', 'update_by'
-    ];
-
-    // 查询筛选白名单
-    protected $whereableFields = ['username', 'nickname', 'email', 'phone', 'status', 'is_admin'];
-
-    // 排序白名单
-    protected $orderableFields = [
-        'id', 'last_login_time', 'create_time', 'update_time'
-    ];
-
-    // 模糊查询白名单字段（用于 LIKE 搜索）
-    protected $searchableFields = [
-        'username',              // 用户名
-        'nickname',              // 昵称
-        'email',                 // 邮箱
-        'phone',                 // 手机号
-        'register_ip',           // 注册IP
-        'last_login_ip',         // 最后登录IP
-        'register_location',     // 注册地点
-        'last_login_location',   // 最后登录地点
+        'username', 'password', 'name', 'avatar', 'email', 'phone',
+        'status', 'is_admin', 'login_failure_count', 'locked_until', 'last_failure_time',
+        'register_ip', 'register_location', 'last_login_ip', 'last_login_location',
+        'last_login_isp', 'last_login_time', 'create_by', 'create_time', 'update_by', 'update_time', 'deleted_at'
     ];
 
     // 添加到序列化结果的虚拟属性
     protected $appends = ['is_online', 'online_devices'];
+
+    // ==================== 自动查询作用域白名单配置 ====================
+
+    /**
+     * 精确过滤字段白名单（用于 filter 作用域）
+     */
+    protected array $filterableFields = [
+        'username', 'name', 'email', 'phone', 'status', 'is_admin',
+        'register_location', 'last_login_location', 'last_login_isp',
+    ];
+
+    /**
+     * 模糊搜索字段白名单（用于 search 作用域）
+     */
+    protected array $searchableFields = [
+        'username', 'name', 'email', 'phone',
+    ];
+
+    /**
+     * 排序字段白名单（用于 sort 作用域）
+     */
+    protected array $orderableFields = [
+        'id', 'username', 'name', 'email', 'status', 'is_admin',
+        'last_login_time', 'login_failure_count', 'create_time', 'update_time',
+    ];
+
+    // 字典映射自动检测（dictFields 留空，系统自动从数据库加载）
 
     // Laravel 自动时间戳 - 基类已配置
 
@@ -132,15 +160,6 @@ class SysAdminModel extends BaseModel implements JWTSubject, AuthenticatableCont
     public function createdRecords(): HasMany
     {
         return $this->hasMany(SysAdminModel::class, 'create_by', 'id');
-    }
-
-    /**
-     * 管理员拥有多个岗位（通过中间表）
-     */
-    public function positions(): BelongsToMany
-    {
-        return $this->belongsToMany(SysPositionModel::class, 'sys_user_position', 'user_id', 'position_id')
-            ->select(['sys_position.id', 'sys_position.position_name', 'sys_position.position_code']);
     }
 
     /**

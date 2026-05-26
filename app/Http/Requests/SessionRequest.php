@@ -190,23 +190,24 @@ class SessionRequest extends FormRequest
      */
     private function getListRules(): array
     {
-        return [
-            'page' => 'nullable|integer|min:1',
-            'limit' => 'nullable|integer|min:1|max:100',
-            'admin_id' => 'nullable|integer|min:1',
-            'device_type' => 'nullable|string|max:50|in:web,mobile,desktop,tablet',
-            'login_ip' => 'nullable|string|max:45',
-            'status' => 'nullable|in:0,1',
-            'start_time' => 'nullable|date',
-            'end_time' => 'nullable|date|after_or_equal:start_time',
-            'active_only' => 'nullable|boolean',
-            // 排序条件（只有这些字段可以排序）
-            'id' => 'nullable|in:asc,desc',
-            'login_time' => 'nullable|in:asc,desc',
-            'last_active_time' => 'nullable|in:asc,desc',
-            'expires_at' => 'nullable|in:asc,desc',
-            'create_time' => 'nullable|in:asc,desc',
-        ];
+        return array_merge(
+            $this->getPaginationRules(),
+            $this->getStatusRules(),
+            [
+                'admin_id' => 'nullable|integer|min:1',
+                'device_type' => 'nullable|string|max:50|in:web,mobile,desktop,tablet',
+                'login_ip' => 'nullable|string|max:45',
+                'start_time' => 'nullable|date',
+                'end_time' => 'nullable|date|after_or_equal:start_time',
+                'active_only' => 'nullable|boolean',
+                // 排序条件（只有这些字段可以排序）
+                'id' => 'nullable|in:asc,desc',
+                'login_time' => 'nullable|in:asc,desc',
+                'last_active_time' => 'nullable|in:asc,desc',
+                'expires_at' => 'nullable|in:asc,desc',
+                'create_time' => 'nullable|in:asc,desc',
+            ]
+        );
     }
 
     /**
@@ -277,9 +278,6 @@ class SessionRequest extends FormRequest
      */
     private function getDefaultRules(): array
     {
-        return [
-            'page' => 'nullable|integer|min:1',
-            'limit' => 'nullable|integer|min:1|max:100',
-        ];
+        return $this->getPaginationRules();
     }
 }

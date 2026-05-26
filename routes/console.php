@@ -2,8 +2,6 @@
 
 use Illuminate\Foundation\Inspiring;
 use Illuminate\Support\Facades\Artisan;
-use Illuminate\Support\Facades\Schedule;
-use App\Jobs\Woocommerce\SyncWoocommerceDataJob;
 
 /*
 |--------------------------------------------------------------------------
@@ -35,9 +33,9 @@ Artisan::command('woocommerce:sync', function () {
     $this->info('开始执行 WooCommerce 数据同步...');
     $this->info('开始时间: ' . $startTime->format('Y-m-d H:i:s'));
     $this->info('========================================');
-    
+
     try {
-        \App\Jobs\Woocommerce\SyncWoocommerceDataJob::dispatchSync();
+        \App\common\Jobs\Woocommerce\SyncWoocommerceDataJob::dispatchSync();
         $duration = now()->diffInSeconds($startTime);
         $this->info('========================================');
         $this->info('✓ 同步任务执行完成');

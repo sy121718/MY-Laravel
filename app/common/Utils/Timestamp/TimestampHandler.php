@@ -1,6 +1,6 @@
 <?php
 
-namespace common\Utils\Timestamp;
+namespace App\common\Utils\Timestamp;
 
 use Carbon\Carbon;
 
@@ -115,8 +115,17 @@ class TimestampHandler
             $hasUpdateBy = in_array('update_by', $fillable) || static::columnExists($model, 'update_by');
             // 只有当字段存在时才填充
             if ($hasCreateBy || $hasUpdateBy) {
-                // 直接使用Laravel的auth()方法获取当前用户ID
-                $adminId = auth('admin')->id();
+                // 安全地获取当前用户ID
+                $adminId = null;
+                try {
+                    $guard = auth('admin');
+                    if ($guard && $guard->check()) {
+                        $adminId = $guard->id();
+                    }
+                } catch (\Exception $e) {
+                    // 测试环境或未登录时忽略错误
+                }
+
                 // 如果无法获取用户ID（如登录过程中），跳过自动填充
                 if ($adminId) {
                     // 填充 create_by（如果字段存在）
@@ -150,8 +159,16 @@ class TimestampHandler
 
             // 只有当字段存在时才填充
             if ($hasUpdateBy) {
-                // 直接使用Laravel的auth()方法获取当前用户ID
-                $adminId = auth('admin')->id();
+                // 安全地获取当前用户ID
+                $adminId = null;
+                try {
+                    $guard = auth('admin');
+                    if ($guard && $guard->check()) {
+                        $adminId = $guard->id();
+                    }
+                } catch (\Exception $e) {
+                    // 测试环境或未登录时忽略错误
+                }
 
                 // 如果无法获取用户ID，跳过自动填充
                 if ($adminId) {

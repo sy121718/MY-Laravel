@@ -4,7 +4,7 @@ declare(strict_types=1);
 namespace App\Http\Controllers\System;
 
 use App\Http\Controllers\Controller;
-use App\Services\System\PermissionService;
+use App\Service\Permission as PermissionService;
 use App\Http\Requests\PermissionRequest;
 use Illuminate\Http\JsonResponse;
 
@@ -13,27 +13,23 @@ use Illuminate\Http\JsonResponse;
  */
 class Permission extends Controller
 {
-    public function __construct(
-        protected PermissionService $permissionService,
-    ) {}
-
     /**
      * 获取权限字典树状列表
      */
     public function getTreeList(PermissionRequest $request): JsonResponse
     {
         $data = $request->validated();
-        $result = $this->permissionService->getTreeList($data);
+        $result = app(PermissionService\GetTreeList::class)->handle($data);
         return $this->success($result, '获取权限字典树状列表成功');
     }
 
     /**
-     * 权限列表 - RESfile风格-没咋用
+     * 权限列表 - RESTful风格
      */
     public function index(PermissionRequest $request): JsonResponse
     {
         $data = $request->validated();
-        $result = $this->permissionService->getTreeList($data);
+        $result = app(PermissionService\GetTreeList::class)->handle($data);
         return $this->success($result, '获取权限列表成功');
     }
 
@@ -42,7 +38,7 @@ class Permission extends Controller
      */
     public function show(PermissionRequest $request, int $id): JsonResponse
     {
-        $result = $this->permissionService->getInfo($id);
+        $result = app(PermissionService\GetInfo::class)->handle($id);
         return $this->success($result, '获取权限详情成功');
     }
 
@@ -52,7 +48,7 @@ class Permission extends Controller
     public function getInfo(PermissionRequest $request): JsonResponse
     {
         $data = $request->validated();
-        $result = $this->permissionService->getInfo($data);
+        $result = app(PermissionService\GetInfo::class)->handle($data);
         return $this->success($result, '获取权限详情成功');
     }
 
@@ -63,7 +59,7 @@ class Permission extends Controller
     {
         $data = $request->validated();
         // 转为数组格式供批量创建使用
-        $result = $this->permissionService->batchCreate([$data]);
+        $result = app(PermissionService\BatchCreate::class)->handle([$data]);
         return $this->success($result, "成功创建 {$result} 个权限");
     }
 
@@ -74,7 +70,7 @@ class Permission extends Controller
     {
         $data = $request->validated();
         // 转为数组格式供批量更新使用
-        $result = $this->permissionService->batchUpdate([$data]);
+        $result = app(PermissionService\BatchUpdate::class)->handle([$data]);
         return $this->success($result, "成功更新 {$result} 个权限");
     }
 
@@ -84,7 +80,7 @@ class Permission extends Controller
     public function batchCreate(PermissionRequest $request): JsonResponse
     {
         $data = $request->validated();
-        $result = $this->permissionService->batchCreate($data['data']);
+        $result = app(PermissionService\BatchCreate::class)->handle($data['data']);
         return $this->success($result, "成功创建 {$result} 个权限");
     }
 
@@ -94,7 +90,7 @@ class Permission extends Controller
     public function batchUpdate(PermissionRequest $request): JsonResponse
     {
         $data = $request->validated();
-        $result = $this->permissionService->batchUpdate($data['data']);
+        $result = app(PermissionService\BatchUpdate::class)->handle($data['data']);
         return $this->success($result, "成功更新 {$result} 个权限");
     }
 
@@ -104,7 +100,7 @@ class Permission extends Controller
     public function batchDelete(PermissionRequest $request): JsonResponse
     {
         $data = $request->validated();
-        $result = $this->permissionService->batchDelete($data);
+        $result = app(PermissionService\BatchDelete::class)->handle($data);
         return $this->success($result, "成功删除 {$result} 个权限");
     }
 
@@ -113,8 +109,7 @@ class Permission extends Controller
      */
     public function getOptions(PermissionRequest $request): JsonResponse
     {
-        $data = $request->validated();
-        $result = $this->permissionService->getOptions();
+        $result = app(PermissionService\GetOptions::class)->handle();
         return $this->success($result, '获取权限选项列表成功');
     }
 }

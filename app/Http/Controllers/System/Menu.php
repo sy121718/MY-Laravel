@@ -4,7 +4,7 @@ declare(strict_types=1);
 namespace App\Http\Controllers\System;
 
 use App\Http\Controllers\Controller;
-use App\Services\System\MenuService;
+use App\Service\Menu as MenuService;
 use App\Http\Requests\MenuRequest;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -14,17 +14,13 @@ use Illuminate\Http\Request;
  */
 class Menu extends Controller
 {
-    public function __construct(
-        protected MenuService $menuService,
-    ) {}
-
     /**
      * 获取菜单树状列表
      */
     public function getTreeList(MenuRequest $request): JsonResponse
     {
         $data = $request->validated();
-        $result = $this->menuService->getTreeList($data);
+        $result = app(MenuService\GetTreeList::class)->handle($data);
         return $this->success($result, '获取菜单树状列表成功');
     }
 
@@ -32,11 +28,10 @@ class Menu extends Controller
      * 获取菜单详情
      */
     public function show(Request $request, int $id): JsonResponse
-    {   
-        $result = $this->menuService->getInfo($id);
+    {
+        $result = app(MenuService\GetInfo::class)->handle($id);
         return $this->success($result, '获取菜单详情成功');
     }
-
 
     /**
      * 创建菜单
@@ -44,7 +39,7 @@ class Menu extends Controller
     public function create(MenuRequest $request): JsonResponse
     {
         $data = $request->validated();
-        $result = $this->menuService->create($data);
+        $result = app(MenuService\Create::class)->handle($data);
         return $this->success($result, '创建菜单成功');
     }
 
@@ -55,7 +50,7 @@ class Menu extends Controller
     {
         $data = $request->validated();
         $permissionIds = $data['permission_ids'] ?? [];
-        $result = $this->menuService->update($data['id'], $data, $permissionIds);
+        $result = app(MenuService\Update::class)->handle($data['id'], $data, $permissionIds);
         return $this->success($result, '更新菜单成功');
     }
 
@@ -65,8 +60,18 @@ class Menu extends Controller
     public function batchDelete(MenuRequest $request): JsonResponse
     {
         $data = $request->validated();
-        $result = $this->menuService->batchDelete($data);
+        $result = app(MenuService\BatchDelete::class)->handle($data);
         return $this->success($result, "成功删除 {$result} 个菜单");
+    }
+
+    /**
+     * 为菜单分配权限
+     */
+    public function assignPermissions(MenuRequest $request): JsonResponse
+    {
+        $data = $request->validated();
+        $result = app(MenuService\AssignPermissions::class)->handle($data['menu_id'], $data['permission_ids'] ?? []);
+        return $this->success($result, '分配权限成功');
     }
 
     /**
@@ -75,8 +80,7 @@ class Menu extends Controller
     public function removePermission(MenuRequest $request): JsonResponse
     {
         $data = $request->validated();
-        $result = $this->menuService->removePermission($data['menu_id'], $data['permission_id']);
+        $result = app(MenuService\RemovePermission::class)->handle($data['menu_id'], $data['permission_id']);
         return $this->success($result, '删除菜单权限关联成功');
     }
-
 }

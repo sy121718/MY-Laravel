@@ -1,6 +1,6 @@
 <?php
 
-namespace common\Utils\Validation;
+namespace App\common\Utils\Validation;
 
 /**
  * 字段唯一性检查器

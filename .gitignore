@@ -5,6 +5,7 @@
 .env.production
 .phpactor.json
 .phpunit.result.cache
+.phpunit.cache
 /.vscode
 /.claude
 /.cursor
@@ -12,7 +13,6 @@
 /.idea
 /docs
 /.nova
-/.phpunit.cache
 /.zed
 /auth.json
 /node_modules
@@ -20,6 +20,7 @@
 /public/hot
 /storage/*.key
 /storage/pail
+/storage/logs/test-results
 /view
 Homesteagd.json
 Homestead.yaml
@@ -27,3 +28,15 @@ Thumbs.db
 /CLAUDE.md
 /README.md
 
+.vfox/
+/vendor
+/node_modules
+/storage/framework/views/
+/storage/logs/
+/public/storage
+/.env
+.php-cs-fixer.cache
+test.php
+test.sh
+tests/test-report.html
+phpunit.xml

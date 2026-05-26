@@ -5,9 +5,10 @@ namespace App\Http\Middleware;
 use Closure;
 use Illuminate\Http\Request;
 use Symfony\Component\HttpFoundation\Response;
-use App\Services\System\PermissionService;
-use App\Services\Ops\LogService;
+use App\Service\Permission\PermissionService;
+use App\Service\Log\RecordOperation;
 use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Facades\DB;
 
 /**
  * 权限验证中间件
@@ -18,7 +19,6 @@ class PermissionMiddleware
 {
     public function __construct(
         protected PermissionService $permissionService,
-        protected LogService $logService
     ) {}
 
     /**
@@ -83,8 +83,9 @@ class PermissionMiddleware
         ]);
         
         // 启用SQL查询日志
-        \DB::enableQueryLog();
+        DB::enableQueryLog();
 
+        // 修改后的权限检查逻辑，按钮级别权限验证
         $hasPermission = $this->permissionService->checkUserPermission(
             $user->id,
             $apiPath,
@@ -92,7 +93,7 @@ class PermissionMiddleware
         );
         
         // 获取执行的SQL
-        $queries = \DB::getQueryLog();
+        $queries = DB::getQueryLog();
         Log::info('权限检查执行的SQL', [
             'sql_count' => count($queries),
             'queries' => $queries
@@ -114,7 +115,7 @@ class PermissionMiddleware
                 'executed_queries' => $queries
             ]);
             
-            $this->logService->recordOperationLog([
+            app(RecordOperation::class)->handle([
                 'operation' => '权限验证失败',
                 'api_path' => $apiPath,
                 'http_method' => $httpMethod,

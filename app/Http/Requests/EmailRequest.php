@@ -28,8 +28,6 @@ class EmailRequest extends FormRequest
             'config_id' => 'nullable|integer|min:1',
             'priority' => 'required|in:low,normal,high,urgent',
             'send_time' => 'nullable|date|after:now',
-            'page' => 'nullable|integer|min:1',
-            'limit' => 'nullable|integer|min:1|max:100',
         ];
 
         // 根据请求方法动态调整规则
@@ -40,14 +38,15 @@ class EmailRequest extends FormRequest
             }
         } elseif ($this->isMethod('get')) {
             // GET请求 - 列表查询
-            $rules = [
-                'page' => 'nullable|integer|min:1',
-                'limit' => 'nullable|integer|min:1|max:100',
-                'subject' => 'nullable|string|max:255',
-                'status' => 'nullable|in:pending,sent,failed',
-                'date_from' => 'nullable|date',
-                'date_to' => 'nullable|date|after_or_equal:date_from',
-            ];
+            $rules = array_merge(
+                $this->getPaginationRules(),
+                [
+                    'subject' => 'nullable|string|max:255',
+                    'status' => 'nullable|in:pending,sent,failed',
+                    'date_from' => 'nullable|date',
+                    'date_to' => 'nullable|date|after_or_equal:date_from',
+                ]
+            );
         }
 
         return $rules;

@@ -1,6 +1,6 @@
 <?php
 
-namespace common\Utils\Model;
+namespace App\common\Utils\Model;
 
 /**
  * 树形结构构建器（静态工具类）

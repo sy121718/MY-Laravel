@@ -1,6 +1,6 @@
 <?php
 
-namespace common\Utils\Model\Relations;
+namespace App\common\Utils\Model\Relations;
 
 /**
  * 关联查询应用器（静态工具类）

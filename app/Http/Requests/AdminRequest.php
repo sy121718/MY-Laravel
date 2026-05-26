@@ -2,14 +2,36 @@
 
 namespace App\Http\Requests;
 
-use Illuminate\Foundation\Http\FormRequest;
+use App\Http\Requests\BaseRequest;
+use App\Service\Admin\Manage\Dto\CreateAdminDto;
+use App\Service\Admin\Manage\Dto\UpdateAdminDto;
+use App\Service\Admin\Profile\Dto\UpdateProfileDto;
+use App\Service\Admin\Profile\Dto\ChangePasswordDto;
 
 /**
  * 管理员验证器
+ *
  * 根据不同的路由和请求方法动态调整验证规则
+ * 字段定义来源 DTO：CreateAdminDto, UpdateAdminDto, UpdateProfileDto, ChangePasswordDto
  */
-class AdminRequest extends FormRequest
+class AdminRequest extends BaseRequest
 {
+    /**
+     * 获取当前场景对应的 DTO 类
+     */
+    protected function getDtoClass(): ?string
+    {
+        $method = $this->method();
+        $uri = $this->route()->uri ?? '';
+
+        return match(true) {
+            str_contains($uri, 'create') && $method === 'POST' => CreateAdminDto::class,
+            str_contains($uri, 'update') && $method === 'POST' => UpdateAdminDto::class,
+            str_contains($uri, 'profile') => UpdateProfileDto::class,
+            str_contains($uri, 'changePassword') => ChangePasswordDto::class,
+            default => null,
+        };
+    }
     /**
      * 确定用户是否有权限进行此请求
      */
@@ -100,24 +122,8 @@ class AdminRequest extends FormRequest
             return $this->getResetFailureCountRules();
         }
 
-        if (str_contains($uri, 'assignDepartment')) {
-            return $this->getAssignDepartmentRules();
-        }
-
-        if (str_contains($uri, 'assignPositions')) {
-            return $this->getAssignPositionsRules();
-        }
-
-        if (str_contains($uri, 'removePosition')) {
-            return $this->getRemovePositionRules();
-        }
-
         if (str_contains($uri, 'removeRole')) {
             return $this->getRemoveRoleRules();
-        }
-
-        if (str_contains($uri, 'removeDepartment')) {
-            return $this->getRemoveDepartmentRules();
         }
 
         if (str_contains($uri, 'getAdminFullInfo')) {
@@ -159,9 +165,8 @@ class AdminRequest extends FormRequest
             'password' => 'required|string|min:6|max:100',
             'nickname' => 'nullable|string|max:50',
             'email' => 'nullable|email|max:100|unique:sys_admin,email',
-            'phone' => 'nullable|string|max:20|regex:/^1[3-9]\d{9}$/',
+            'mobile' => 'nullable|string|max:20|regex:/^1[3-9]\d{9}$/',
             'avatar' => 'nullable|string|max:255',
-            'dept_id' => 'nullable|integer|min:1',
             'status' => 'nullable|in:0,1,2,3',
             'is_admin' => 'nullable|in:0,1',
             'remark' => 'nullable|string|max:500',
@@ -174,15 +179,14 @@ class AdminRequest extends FormRequest
     private function getUpdateRules(): array
     {
         $adminId = $this->input('id');
-        
+
         return [
             'id' => 'required|integer|min:1',
             'username' => 'required|string|max:50|unique:sys_admin,username,' . $adminId,
             'nickname' => 'nullable|string|max:50',
             'email' => 'nullable|email|max:100|unique:sys_admin,email,' . $adminId,
-            'phone' => 'nullable|string|max:20|regex:/^1[3-9]\d{9}$/',
+            'mobile' => 'nullable|string|max:20|regex:/^1[3-9]\d{9}$/',
             'avatar' => 'nullable|string|max:255',
-            'dept_id' => 'nullable|integer|min:1',
             'status' => 'nullable|in:0,1,2,3',
             'is_admin' => 'nullable|in:0,1',
             'remark' => 'nullable|string|max:500',
@@ -204,22 +208,23 @@ class AdminRequest extends FormRequest
      */
     private function getListRules(): array
     {
-        return [
-            'page' => 'nullable|integer|min:1',
-            'limit' => 'nullable|integer|min:1|max:100',
-            // 搜索条件（只能用于筛选，不能排序）
-            'username' => 'nullable|string|max:50',
-            'nickname' => 'nullable|string|max:50',
-            'email' => 'nullable|email|max:100',
-            'phone' => 'nullable|string|max:20',
-            'status' => 'nullable|in:0,1,2,3',
-            'dept_id' => 'nullable|integer|min:1',
-            // 排序条件（只有这些字段可以排序）
-            'id' => 'nullable|in:asc,desc',
-            'last_login_time' => 'nullable|in:asc,desc',
-            'create_time' => 'nullable|in:asc,desc',
-            'update_time' => 'nullable|in:asc,desc',
-        ];
+        return array_merge(
+            $this->getPaginationRules(),
+            $this->getSearchRules(),
+            [
+                // 搜索条件（只能用于筛选，不能排序）
+                'username' => 'nullable|string|max:50',
+                'nickname' => 'nullable|string|max:50',
+                'email' => 'nullable|email|max:100',
+                'mobile' => 'nullable|string|max:20',
+                'status' => 'nullable|in:0,1,2,3',
+                // 排序条件（只有这些字段可以排序）
+                'id' => 'nullable|in:asc,desc',
+                'last_login_time' => 'nullable|in:asc,desc',
+                'create_time' => 'nullable|in:asc,desc',
+                'update_time' => 'nullable|in:asc,desc',
+            ]
+        );
     }
 
     /**
@@ -230,7 +235,7 @@ class AdminRequest extends FormRequest
         return [
             'nickname' => 'nullable|string|max:50',
             'email' => 'nullable|email|max:100',
-            'phone' => 'nullable|string|max:20|regex:/^1[3-9]\d{9}$/',
+            'mobile' => 'nullable|string|max:20|regex:/^1[3-9]\d{9}$/',
             'avatar' => 'nullable|string|max:255',
         ];
     }
@@ -312,41 +317,6 @@ class AdminRequest extends FormRequest
     }
 
     /**
-     * 分配部门验证规则
-     */
-    private function getAssignDepartmentRules(): array
-    {
-        return [
-            'admin_id' => 'required|integer|min:1',
-            'dept_id' => 'required|integer|min:1',
-        ];
-    }
-
-    /**
-     * 分配岗位验证规则
-     */
-    private function getAssignPositionsRules(): array
-    {
-        return [
-            'admin_id' => 'required|integer|min:1',
-            'position_ids' => 'required|array|min:1',
-            'position_ids.*' => 'integer|min:1',
-            'main_position_id' => 'nullable|integer|min:1',
-        ];
-    }
-
-    /**
-     * 移除岗位验证规则
-     */
-    private function getRemovePositionRules(): array
-    {
-        return [
-            'admin_id' => 'required|integer|min:1',
-            'position_id' => 'required|integer|min:1',
-        ];
-    }
-
-    /**
      * 移除角色验证规则
      */
     private function getRemoveRoleRules(): array
@@ -354,16 +324,6 @@ class AdminRequest extends FormRequest
         return [
             'admin_id' => 'required|integer|min:1',
             'role_id' => 'required|integer|min:1',
-        ];
-    }
-
-    /**
-     * 移除部门关联验证规则
-     */
-    private function getRemoveDepartmentRules(): array
-    {
-        return [
-            'admin_id' => 'required|integer|min:1',
         ];
     }
 
@@ -431,16 +391,13 @@ class AdminRequest extends FormRequest
             'email.max' => '邮箱不能超过100个字符',
             'email.unique' => '邮箱已存在',
             
-            'phone.string' => '手机号必须是字符串',
-            'phone.max' => '手机号不能超过20个字符',
-            'phone.regex' => '手机号格式不正确',
+            'mobile.string' => '手机号必须是字符串',
+            'mobile.max' => '手机号不能超过20个字符',
+            'mobile.regex' => '手机号格式不正确',
             
             'avatar.string' => '头像必须是字符串',
             'avatar.max' => '头像地址不能超过255个字符',
-            
-            'dept_id.integer' => '部门ID必须是整数',
-            'dept_id.min' => '部门ID必须大于0',
-            
+
             'status.in' => '状态值必须是0、1、2或3',
             'is_admin.in' => '管理员标识必须是0或1',
             
@@ -464,24 +421,11 @@ class AdminRequest extends FormRequest
             'role_ids.min' => '至少选择一个角色',
             'role_ids.*.integer' => '角色ID必须是整数',
             'role_ids.*.min' => '角色ID必须大于0',
-            
-            'position_ids.required' => '岗位ID列表不能为空',
-            'position_ids.array' => '岗位ID列表必须是数组',
-            'position_ids.min' => '至少选择一个岗位',
-            'position_ids.*.integer' => '岗位ID必须是整数',
-            'position_ids.*.min' => '岗位ID必须大于0',
-            
+
             'role_id.required' => '角色ID不能为空',
             'role_id.integer' => '角色ID必须是整数',
             'role_id.min' => '角色ID必须大于0',
-            
-            'position_id.required' => '岗位ID不能为空',
-            'position_id.integer' => '岗位ID必须是整数',
-            'position_id.min' => '岗位ID必须大于0',
-            
-            'main_position_id.integer' => '主岗位ID必须是整数',
-            'main_position_id.min' => '主岗位ID必须大于0',
-            
+
             'page.integer' => '页码必须是整数',
             'page.min' => '页码必须大于0',
             
@@ -513,9 +457,8 @@ class AdminRequest extends FormRequest
             'captcha' => '验证码',
             'nickname' => '昵称',
             'email' => '邮箱',
-            'phone' => '手机号',
+            'mobile' => '手机号',
             'avatar' => '头像',
-            'dept_id' => '部门ID',
             'status' => '状态',
             'is_admin' => '管理员标识',
             'remark' => '备注',
@@ -523,10 +466,7 @@ class AdminRequest extends FormRequest
             'admin_id' => '管理员ID',
             'user_id' => '用户ID',
             'role_ids' => '角色列表',
-            'position_ids' => '岗位列表',
             'role_id' => '角色ID',
-            'position_id' => '岗位ID',
-            'main_position_id' => '主岗位ID',
             'page' => '页码',
             'limit' => '每页数量',
             'sort_field' => '排序字段',
@@ -538,7 +478,7 @@ class AdminRequest extends FormRequest
     /**
      * 准备验证数据 - 将路由参数合并到验证数据中
      */
-    protected function prepareForValidation()
+    protected function prepareForValidationInternal(): void
     {
         // 如果路由中有id参数，合并到验证数据中
         if ($this->route('id')) {
@@ -546,7 +486,7 @@ class AdminRequest extends FormRequest
                 'id' => $this->route('id'),
             ]);
         }
-        
+
         // 如果路由中有admin_id参数，合并到验证数据中
         if ($this->route('admin_id')) {
             $this->merge([

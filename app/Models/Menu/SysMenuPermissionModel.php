@@ -1,17 +1,30 @@
 <?php
 declare (strict_types = 1);
 
-namespace App\Models\System;
+namespace App\Models\Menu;
 
 use App\Models\Admin\SysAdminModel;
 use App\Models\BaseModel;
+use App\Models\Permission\SysPermissionDictModel;
+use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
 /**
  * 菜单权限关联模型
+ * 对应表：sys_menu_permission
+ *
+ * @property int $id ID
+ * @property int $menu_id 菜单ID
+ * @property int $permission_id 权限ID
+ * @property int|null $create_by 创建人ID
+ * @property int $create_time 创建时间（毫秒时间戳）
+ * @property int|null $update_by 更新人ID
+ * @property int|null $update_time 更新时间（毫秒时间戳）
  */
 class SysMenuPermissionModel extends BaseModel
 {
+    use HasFactory;
+
     // Laravel 基本配置
     protected $table = 'sys_menu_permission';
     protected $primaryKey = 'id';
@@ -20,17 +33,6 @@ class SysMenuPermissionModel extends BaseModel
     protected $fillable = [
         'menu_id', 'permission_id', 'create_by', 'update_by', 'update_time','create_time'
     ];
-
-    // 查询白名单字段
-    protected $whereableFields = [
-        'menu_id', 'permission_id', 'create_time', 'update_time'
-    ];
-
-    // 排序白名单字段
-    protected $orderableFields = [
-        'id', 'create_time', 'update_time'
-    ];
-
 
     // ==================== 关联关系定义 ====================
 

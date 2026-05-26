@@ -149,8 +149,6 @@ return [
 
     'persistent_claims' => [
         // 可以添加需要持久化的自定义声明
-        'role',
-        'department',
         'is_admin',
     ],
 

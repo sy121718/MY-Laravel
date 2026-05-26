@@ -6,7 +6,7 @@
     "keywords": ["laravel", "framework"],
     "license": "MIT",
     "require": {
-        "php": "^8.2",
+        "php": "^8.3",
         "ext-bcmath": "*",
         "ext-curl": "*",
         "awobaz/compoships": "^2.5",
@@ -14,6 +14,7 @@
         "laravel/framework": "^12.0",
         "laravel/tinker": "^2.10.1",
         "mews/captcha": "^3.4",
+        "predis/predis": "^3.3",
         "staudenmeir/eloquent-json-relations": "^1.14",
         "tymon/jwt-auth": "^2.2"
     },
@@ -31,7 +32,10 @@
             "App\\": "app/",
             "Database\\Factories\\": "database/factories/",
             "Database\\Seeders\\": "database/seeders/"
-        }
+        },
+        "files": [
+            "app/common/helpers.php"
+        ]
     },
     "autoload-dev": {
         "psr-4": {
